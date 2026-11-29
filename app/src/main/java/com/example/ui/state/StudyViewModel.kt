@@ -6,6 +6,10 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AnasPirMentorService
+import android.content.Context
+import android.content.Intent
+import com.example.ai.GeminiKeyVerificationResult
+import com.example.ai.MentorMemoryManager
 import com.example.data.local.AppDatabase
 import com.example.data.local.BackupPayload
 import com.example.data.local.ChapterEntity
@@ -13,6 +17,9 @@ import com.example.data.local.DailyStudyLogEntity
 import com.example.data.local.ExamResultEntity
 import com.example.data.local.ExamSettingsEntity
 import com.example.data.local.ExtraMissionEntity
+import com.example.data.local.MemoryCategory
+import com.example.data.local.MentorConversationEntity
+import com.example.data.local.MentorMemoryEntity
 import com.example.data.local.MentorMessageEntity
 import com.example.data.local.MissionEntity
 import com.example.data.local.PlaylistEpisodeEntity
@@ -24,7 +31,6 @@ import com.example.data.local.SubjectEntity
 import com.example.data.local.SubjectWithChapters
 import com.example.data.local.ThemeMode
 import com.example.data.local.UserPreferences
-import com.example.data.local.WatchPlaybackMode
 import com.example.data.local.WeakTopicEntity
 import com.example.data.repository.OperationResult
 import com.example.data.repository.StudyRepository
@@ -36,14 +42,17 @@ import com.example.domain.MissionProgressSummary
 import com.example.domain.RoutineSummary
 import com.example.domain.StudyCalculations
 import com.example.domain.StudyLabSummary
-import android.content.Intent
 import com.example.domain.StudyReportSummary
 import com.example.domain.YouTubeUrlParser
+import com.example.firebase.AuthManager
+import com.example.firebase.FirestoreSyncRepository
 import com.example.notifications.RevisionReminderReceiver
 import com.example.notifications.RevisionReminderScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
@@ -55,9 +64,15 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
@@ -69,6 +84,28 @@ sealed interface MentorUiState {
     data object Loading : MentorUiState
     data class Streaming(val text: String) : MentorUiState
     data class Error(val message: String) : MentorUiState
+}
+
+sealed interface GeminiKeyVerificationState {
+    data object Idle : GeminiKeyVerificationState
+    data object Verifying : GeminiKeyVerificationState
+    data class Valid(
+        val activeModel: String,
+        val availableModels: List<String>
+    ) : GeminiKeyVerificationState
+    data class Error(val message: String) : GeminiKeyVerificationState
+}
+
+data class CloudSyncUiState(
+    val userUid: String? = null,
+    val userEmail: String? = null,
+    val userDisplayName: String? = null,
+    val isSigningIn: Boolean = false,
+    val isSyncing: Boolean = false,
+    val lastSyncAtMs: Long = 0L,
+    val syncError: String? = null
+) {
+    val isSignedIn: Boolean get() = !userUid.isNullOrBlank()
 }
 
 data class FocusTimerState(
@@ -122,12 +159,14 @@ data class StudyUiState(
     val examSettings: ExamSettingsEntity = ExamSettingsEntity(),
     val studyVideos: List<StudyVideoEntity> = emptyList(),
     val playlistEpisodesByCourse: Map<Long, List<PlaylistEpisodeEntity>> = emptyMap(),
-    val watchPlaybackMode: WatchPlaybackMode = WatchPlaybackMode.IN_APP_EMBED,
     val soundBoostPercent: Int = 100,
     val revisionScheduleMode: RevisionScheduleMode = RevisionScheduleMode.AUTO_WEEKLY_7D,
     val revisionReminderEnabled: Boolean = false,
     val revisionReminderTime: Pair<Int, Int> = 20 to 0,
-    val userGeminiApiKey: String = ""
+    val userGeminiApiKey: String = "",
+    val preferredGeminiModel: String = "",
+    val lastWatchCourseId: Long? = null,
+    val watchPlaybackPositions: Map<String, Int> = emptyMap()
 )
 
 sealed class UiEvent {
@@ -158,14 +197,17 @@ private data class LabStudyBundle(
 private data class WatchAndPrefBundle(
     val studyVideos: List<StudyVideoEntity>,
     val playlistEpisodes: List<PlaylistEpisodeEntity>,
-    val watchPlaybackMode: WatchPlaybackMode,
     val soundBoostPercent: Int,
     val revisionScheduleMode: RevisionScheduleMode,
     val revisionReminderEnabled: Boolean,
     val revisionReminderTime: Pair<Int, Int>,
-    val userGeminiApiKey: String
+    val userGeminiApiKey: String,
+    val preferredGeminiModel: String,
+    val lastWatchCourseId: Long?,
+    val watchPlaybackPositions: Map<String, Int>
 )
 
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class StudyViewModel(
     application: Application,
     private val repository: StudyRepository,
@@ -188,15 +230,80 @@ class StudyViewModel(
     val refreshingCourseId: StateFlow<Long?> = _refreshingCourseId.asStateFlow()
 
     private val mentorService by lazy { AnasPirMentorService() }
+    private val authManager by lazy { AuthManager() }
+    private val firestoreSyncRepository by lazy { FirestoreSyncRepository(getApplication()) }
 
     private val _mentorUiState = MutableStateFlow<MentorUiState>(MentorUiState.Idle)
     val mentorUiState: StateFlow<MentorUiState> = _mentorUiState.asStateFlow()
 
-    val mentorMessages: StateFlow<List<MentorMessageEntity>> = repository.mentorMessages.stateIn(
+    private val _geminiKeyVerification = MutableStateFlow<GeminiKeyVerificationState>(GeminiKeyVerificationState.Idle)
+    val geminiKeyVerification: StateFlow<GeminiKeyVerificationState> = _geminiKeyVerification.asStateFlow()
+
+    private val _cloudSyncState = MutableStateFlow(CloudSyncUiState())
+    val cloudSyncState: StateFlow<CloudSyncUiState> = _cloudSyncState.asStateFlow()
+
+    private var attemptedAutoSignIn = false
+    private var syncJob: Job? = null
+    @Volatile
+    private var isApplyingCloudSync = false
+    @Volatile
+    private var lastCloudMergeFinishedMs = 0L
+    private var lastBackgroundSyncAttemptMs = 0L
+    private var consecutiveAutoSyncFailures = 0
+
+    val mentorConversations: StateFlow<List<MentorConversationEntity>> =
+        repository.mentorConversations.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val activeConversationId: StateFlow<Long> = combine(
+        preferences.activeMentorConversationId,
+        mentorConversations
+    ) { savedId, conversations ->
+        when {
+            savedId > 0L && conversations.any { it.id == savedId } -> savedId
+            conversations.isNotEmpty() -> conversations.first().id
+            else -> 0L
+        }
+    }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
+        initialValue = 0L
     )
+
+    val activeConversation: StateFlow<MentorConversationEntity?> = combine(
+        activeConversationId,
+        mentorConversations
+    ) { activeId, conversations ->
+        conversations.firstOrNull { it.id == activeId } ?: conversations.firstOrNull()
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = null
+    )
+
+    val mentorMessages: StateFlow<List<MentorMessageEntity>> = activeConversationId
+        .flatMapLatest { convId ->
+            if (convId > 0L) {
+                repository.observeMessagesForConversation(convId)
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val mentorMemories: StateFlow<List<MentorMemoryEntity>> =
+        repository.mentorMemories.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     private var mentorJob: Job? = null
     private var timerJob: Job? = null
@@ -229,10 +336,9 @@ class StudyViewModel(
         combine(
             repository.studyVideos,
             repository.playlistEpisodes,
-            preferences.watchPlaybackMode,
             preferences.soundBoostPercent
-        ) { videos, episodes, watchMode, soundBoost ->
-            Quad(videos, episodes, watchMode, soundBoost)
+        ) { videos, episodes, soundBoost ->
+            Triple(videos, episodes, soundBoost)
         },
         combine(
             preferences.revisionScheduleMode,
@@ -241,17 +347,26 @@ class StudyViewModel(
             preferences.geminiApiKey
         ) { revMode, revReminderEnabled, revTime, apiKey ->
             Quad(revMode, revReminderEnabled, revTime, apiKey)
+        },
+        combine(
+            preferences.preferredGeminiModel,
+            preferences.lastWatchCourseId,
+            preferences.watchPlaybackPositions
+        ) { prefModel, lastCourseId, playbackPositions ->
+            Triple(prefModel, lastCourseId, playbackPositions)
         }
-    ) { wQuad, rQuad ->
+    ) { wTriple, rQuad, extraTriple ->
         WatchAndPrefBundle(
-            studyVideos = wQuad.first,
-            playlistEpisodes = wQuad.second,
-            watchPlaybackMode = wQuad.third,
-            soundBoostPercent = wQuad.fourth,
+            studyVideos = wTriple.first,
+            playlistEpisodes = wTriple.second,
+            soundBoostPercent = wTriple.third,
             revisionScheduleMode = rQuad.first,
             revisionReminderEnabled = rQuad.second,
             revisionReminderTime = rQuad.third,
-            userGeminiApiKey = rQuad.fourth
+            userGeminiApiKey = rQuad.fourth,
+            preferredGeminiModel = extraTriple.first,
+            lastWatchCourseId = extraTriple.second,
+            watchPlaybackPositions = extraTriple.third
         )
     }
 
@@ -301,12 +416,14 @@ class StudyViewModel(
             examSettings = core.settings,
             studyVideos = wp.studyVideos,
             playlistEpisodesByCourse = episodesByCourse,
-            watchPlaybackMode = wp.watchPlaybackMode,
             soundBoostPercent = wp.soundBoostPercent,
             revisionScheduleMode = wp.revisionScheduleMode,
             revisionReminderEnabled = wp.revisionReminderEnabled,
             revisionReminderTime = wp.revisionReminderTime,
-            userGeminiApiKey = wp.userGeminiApiKey
+            userGeminiApiKey = wp.userGeminiApiKey,
+            preferredGeminiModel = wp.preferredGeminiModel,
+            lastWatchCourseId = wp.lastWatchCourseId,
+            watchPlaybackPositions = wp.watchPlaybackPositions
         )
     }
         .distinctUntilChanged()
@@ -320,6 +437,61 @@ class StudyViewModel(
     init {
         viewModelScope.launch(Dispatchers.IO) {
             repository.ensureInitialized()
+        }
+        viewModelScope.launch {
+            preferences.lastCloudSyncAt.collect { syncedAt ->
+                _cloudSyncState.value = _cloudSyncState.value.copy(lastSyncAtMs = syncedAt)
+            }
+        }
+        viewModelScope.launch {
+            runCatching { authManager.observeAccount() }
+                .getOrElse { flowOf(null) }
+                .catch { emit(null) }
+                .collect { account ->
+                    _cloudSyncState.value = _cloudSyncState.value.copy(
+                        userUid = account?.uid,
+                        userEmail = account?.email,
+                        userDisplayName = account?.displayName,
+                        isSigningIn = false
+                    )
+                }
+        }
+        viewModelScope.launch {
+            var settledFingerprint: Any? = null
+            combine(
+                coreBundleFlow,
+                labBundleFlow,
+                repository.studyVideos,
+                repository.mentorConversations,
+                repository.mentorMemories
+            ) { core, lab, videos, convs, memories ->
+                Triple(core.hashCode(), lab.hashCode(), Triple(videos.hashCode(), convs.hashCode(), memories.hashCode()))
+            }
+                .distinctUntilChanged()
+                .onEach { fp ->
+                    val recentlyMerged = System.currentTimeMillis() - lastCloudMergeFinishedMs < 2000L
+                    if (settledFingerprint == null || isApplyingCloudSync || recentlyMerged) {
+                        settledFingerprint = fp
+                    }
+                }
+                .debounce(4000L)
+                .collect { fp ->
+                    val recentlyMerged = System.currentTimeMillis() - lastCloudMergeFinishedMs < 2000L
+                    if (uiState.value.isLoading || isApplyingCloudSync || recentlyMerged) {
+                        settledFingerprint = fp
+                        return@collect
+                    }
+                    if (fp == settledFingerprint) return@collect
+                    if (!_cloudSyncState.value.isSignedIn || _cloudSyncState.value.isSyncing) return@collect
+
+                    val now = System.currentTimeMillis()
+                    val minCooldownMs = if (consecutiveAutoSyncFailures > 0) 90_000L else 25_000L
+                    if (now - lastBackgroundSyncAttemptMs < minCooldownMs) return@collect
+
+                    lastBackgroundSyncAttemptMs = now
+                    settledFingerprint = fp
+                    syncWithCloudNow(forcePullMerge = false, showToast = false)
+                }
         }
     }
 
@@ -417,10 +589,15 @@ class StudyViewModel(
 
     fun setExamDeadline(epochDay: Long?, examTitle: String? = null) {
         viewModelScope.launch {
+            val previousDate = uiState.value.examSettings.examDateEpochDay
             repository.setExamDeadline(epochDay, examTitle)
             _events.emit(
                 UiEvent.ShowMessage(
-                    if (epochDay != null) "Exam deadline updated." else "Exam deadline cleared."
+                    when {
+                        epochDay == null -> "Exam deadline cleared."
+                        previousDate == epochDay && !examTitle.isNullOrBlank() -> "Exam label updated."
+                        else -> "Exam deadline updated."
+                    }
                 )
             )
         }
@@ -929,14 +1106,8 @@ class StudyViewModel(
     }
 
     // ---------------------------------------------------------
-    // Distraction-Free Focus Watch (Course Hub, Playlist & Sound Boost)
+    // Distraction-Free Focus Watch (Unified Course Player & Playlist Curriculum)
     // ---------------------------------------------------------
-    fun setWatchPlaybackMode(mode: WatchPlaybackMode) {
-        viewModelScope.launch {
-            preferences.setWatchPlaybackMode(mode)
-        }
-    }
-
     fun setSoundBoostPercent(percent: Int) {
         viewModelScope.launch {
             preferences.setSoundBoostPercent(percent.coerceIn(100, 200))
@@ -950,14 +1121,89 @@ class StudyViewModel(
         }
     }
 
+    fun setActiveWatchCourseId(courseId: Long?) {
+        viewModelScope.launch {
+            preferences.setLastWatchCourseId(courseId)
+        }
+    }
+
+    private val lastPersistedPlaybackPositions = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    fun saveVideoPlaybackPosition(videoId: String, positionSeconds: Int, forceFlush: Boolean = false) {
+        if (videoId.isBlank()) return
+        val cleanSec = positionSeconds.coerceAtLeast(0)
+        val lastSaved = lastPersistedPlaybackPositions[videoId]
+        val shouldPersist = forceFlush ||
+            (cleanSec == 0 && lastSaved != 0) ||
+            lastSaved == null ||
+            kotlin.math.abs(cleanSec - lastSaved) >= 15
+        if (!shouldPersist) return
+        lastPersistedPlaybackPositions[videoId] = cleanSec
+        viewModelScope.launch {
+            preferences.saveWatchPlaybackPosition(videoId, cleanSec)
+        }
+    }
+
+    fun resetGeminiKeyVerification() {
+        _geminiKeyVerification.value = GeminiKeyVerificationState.Idle
+    }
+
+    fun verifyAndSaveGeminiApiKey(rawKey: String, onVerified: () -> Unit = {}) {
+        val cleaned = rawKey.trim()
+        if (cleaned.isEmpty()) {
+            viewModelScope.launch {
+                preferences.setGeminiApiKey("")
+                _geminiKeyVerification.value = GeminiKeyVerificationState.Idle
+                dismissMentorError()
+                _events.emit(UiEvent.ShowMessage("Personal API key cleared. Firebase AI default active."))
+                onVerified()
+            }
+            return
+        }
+        viewModelScope.launch {
+            _geminiKeyVerification.value = GeminiKeyVerificationState.Verifying
+            when (val res = mentorService.verifyGeminiApiKeyAndModels(cleaned)) {
+                is GeminiKeyVerificationResult.Valid -> {
+                    preferences.setGeminiApiKey(cleaned)
+                    preferences.setPreferredGeminiModel(res.activeModel)
+                    _geminiKeyVerification.value = GeminiKeyVerificationState.Valid(
+                        activeModel = res.activeModel,
+                        availableModels = res.availableModels
+                    )
+                    dismissMentorError()
+                    _events.emit(
+                        UiEvent.ShowMessage("Gemini API key verified! Active model: ${res.activeModel}")
+                    )
+                    onVerified()
+                }
+                is GeminiKeyVerificationResult.InvalidKey -> {
+                    _geminiKeyVerification.value = GeminiKeyVerificationState.Error(res.message)
+                }
+                is GeminiKeyVerificationResult.ProjectRestricted -> {
+                    _geminiKeyVerification.value = GeminiKeyVerificationState.Error(res.message)
+                }
+                is GeminiKeyVerificationResult.ModelUnavailable -> {
+                    _geminiKeyVerification.value = GeminiKeyVerificationState.Error(res.message)
+                }
+                is GeminiKeyVerificationResult.QuotaExceeded -> {
+                    _geminiKeyVerification.value = GeminiKeyVerificationState.Error(res.message)
+                }
+                is GeminiKeyVerificationResult.NetworkError -> {
+                    _geminiKeyVerification.value = GeminiKeyVerificationState.Error(res.message)
+                }
+            }
+        }
+    }
+
     fun setGeminiApiKey(apiKey: String) {
         viewModelScope.launch {
             val cleaned = apiKey.trim()
             preferences.setGeminiApiKey(cleaned)
+            _geminiKeyVerification.value = GeminiKeyVerificationState.Idle
             _events.emit(
                 UiEvent.ShowMessage(
                     if (cleaned.isNotEmpty()) {
-                        "Personal Gemini API key saved! Anas Pir এখন সরাসরি চলবে।"
+                        "Personal Gemini API key saved! WAIFU AI এখন সরাসরি চলবে।"
                     } else {
                         "Personal API key cleared. Default Cloud AI active."
                     }
@@ -970,11 +1216,10 @@ class StudyViewModel(
         title: String,
         rawUrl: String,
         subjectLabel: String,
-        preferInAppEmbed: Boolean?,
         onDone: (String?) -> Unit
     ) {
         viewModelScope.launch {
-            when (val res = repository.addStudyVideo(title, rawUrl, subjectLabel, preferInAppEmbed)) {
+            when (val res = repository.addStudyVideo(title, rawUrl, subjectLabel)) {
                 is OperationResult.Success -> {
                     val newId = res.data
                     onDone(null)
@@ -1032,12 +1277,6 @@ class StudyViewModel(
         }
     }
 
-    fun setStudyVideoPreferredMode(id: Long, preferInAppEmbed: Boolean?) {
-        viewModelScope.launch {
-            repository.setStudyVideoPreferredMode(id, preferInAppEmbed)
-        }
-    }
-
     fun deleteStudyVideo(id: Long) {
         viewModelScope.launch {
             repository.deleteStudyVideo(id)
@@ -1054,6 +1293,8 @@ class StudyViewModel(
         viewModelScope.launch {
             when (val res = repository.restoreFromBackup(payload)) {
                 is OperationResult.Success -> {
+                    val restoredConvId = repository.getFirstMentorConversationId() ?: 0L
+                    preferences.setActiveMentorConversationId(restoredConvId)
                     val msg = "Restored ${payload.subjects.size} subjects, ${payload.totalChaptersCount} chapters, ${payload.missions.size} missions."
                     onDone(true, msg)
                     _events.emit(UiEvent.ShowMessage(msg))
@@ -1071,10 +1312,193 @@ class StudyViewModel(
     }
 
     // ---------------------------------------------------------
-    // Anas Pir AI Accountability Mentor (Firebase AI Logic)
+    // Google Sign-In & Offline-First Firestore Sync
+    // ---------------------------------------------------------
+    fun attemptAutoGoogleSignIn(context: Context) {
+        if (attemptedAutoSignIn) return
+        attemptedAutoSignIn = true
+        runCatching {
+            authManager.attemptAutoSignIn(
+                context = context,
+                scope = viewModelScope,
+                onAuthSuccess = { account ->
+                    _cloudSyncState.value = _cloudSyncState.value.copy(
+                        userUid = account.uid,
+                        userEmail = account.email,
+                        userDisplayName = account.displayName,
+                        isSigningIn = false,
+                        syncError = null
+                    )
+                    syncWithCloudNow(forcePullMerge = true, showToast = false)
+                },
+                onUnauthenticated = {
+                    _cloudSyncState.value = _cloudSyncState.value.copy(isSigningIn = false)
+                }
+            )
+        }
+    }
+
+    fun signInWithGoogle(context: Context) {
+        if (_cloudSyncState.value.isSigningIn) return
+        _cloudSyncState.value = _cloudSyncState.value.copy(isSigningIn = true, syncError = null)
+        authManager.onGoogleSignInClicked(
+            context = context,
+            scope = viewModelScope,
+            onAuthSuccess = { account ->
+                _cloudSyncState.value = _cloudSyncState.value.copy(
+                    userUid = account.uid,
+                    userEmail = account.email,
+                    userDisplayName = account.displayName,
+                    isSigningIn = false,
+                    syncError = null
+                )
+                syncWithCloudNow(forcePullMerge = true, showToast = true)
+            },
+            onAuthError = { message ->
+                _cloudSyncState.value = _cloudSyncState.value.copy(
+                    isSigningIn = false,
+                    syncError = message
+                )
+                viewModelScope.launch {
+                    _events.emit(UiEvent.ShowMessage(message))
+                }
+            },
+            onAuthCancelled = {
+                _cloudSyncState.value = _cloudSyncState.value.copy(isSigningIn = false)
+            }
+        )
+    }
+
+    fun signOutFromGoogle(context: Context) {
+        authManager.signOut(
+            context = context,
+            scope = viewModelScope,
+            beforeFirebaseSignOut = {
+                if (_cloudSyncState.value.isSignedIn) {
+                    runCatching { firestoreSyncRepository.syncBidirectional(repository, forcePullMerge = false) }
+                }
+                firestoreSyncRepository.resetSessionCache()
+            },
+            onSignOutComplete = {
+                _cloudSyncState.value = _cloudSyncState.value.copy(
+                    userUid = null,
+                    userEmail = null,
+                    userDisplayName = null,
+                    isSigningIn = false,
+                    isSyncing = false,
+                    syncError = null
+                )
+                viewModelScope.launch {
+                    _events.emit(UiEvent.ShowMessage("Signed out from Google cloud sync."))
+                }
+            }
+        )
+    }
+
+    fun syncWithCloudNow(forcePullMerge: Boolean = true, showToast: Boolean = true) {
+        if (!_cloudSyncState.value.isSignedIn) return
+        if (syncJob?.isActive == true) return
+        syncJob = viewModelScope.launch {
+            isApplyingCloudSync = true
+            _cloudSyncState.value = _cloudSyncState.value.copy(isSyncing = true, syncError = null)
+            try {
+                val result = firestoreSyncRepository.syncBidirectional(
+                    studyRepository = repository,
+                    forcePullMerge = forcePullMerge
+                )
+                result.onSuccess { outcome ->
+                    consecutiveAutoSyncFailures = 0
+                    preferences.setLastCloudSyncAt(outcome.syncedAtMs)
+                    _cloudSyncState.value = _cloudSyncState.value.copy(
+                        isSyncing = false,
+                        lastSyncAtMs = outcome.syncedAtMs,
+                        syncError = null
+                    )
+                    if (showToast) {
+                        _events.emit(UiEvent.ShowMessage("Cloud sync completed."))
+                    }
+                }.onFailure { err ->
+                    consecutiveAutoSyncFailures += 1
+                    val msg = err.localizedMessage ?: "Cloud sync failed."
+                    _cloudSyncState.value = _cloudSyncState.value.copy(
+                        isSyncing = false,
+                        syncError = msg
+                    )
+                    if (showToast) {
+                        _events.emit(UiEvent.ShowMessage("Sync failed: $msg"))
+                    }
+                }
+            } finally {
+                lastCloudMergeFinishedMs = System.currentTimeMillis()
+                isApplyingCloudSync = false
+            }
+        }
+    }
+
+    // ---------------------------------------------------------
+    // WAIFU AI Accountability Mentor (Multi-Turn + Memory)
     // ---------------------------------------------------------
     private var lastFailedMentorPrompt: String? = null
     private var lastFailedMentorBitmap: Bitmap? = null
+
+    fun createNewMentorChat() {
+        mentorJob?.cancel()
+        mentorJob = null
+        lastFailedMentorPrompt = null
+        lastFailedMentorBitmap = null
+        _mentorUiState.value = MentorUiState.Idle
+        viewModelScope.launch {
+            val newId = repository.createMentorConversation("New Chat")
+            preferences.setActiveMentorConversationId(newId)
+        }
+    }
+
+    fun selectMentorConversation(conversationId: Long) {
+        if (conversationId <= 0L) return
+        mentorJob?.cancel()
+        mentorJob = null
+        lastFailedMentorPrompt = null
+        lastFailedMentorBitmap = null
+        _mentorUiState.value = MentorUiState.Idle
+        viewModelScope.launch {
+            preferences.setActiveMentorConversationId(conversationId)
+        }
+    }
+
+    fun deleteMentorConversation(conversationId: Long) {
+        viewModelScope.launch {
+            val wasActive = activeConversationId.value == conversationId
+            repository.deleteMentorConversation(conversationId)
+            if (wasActive) {
+                val remaining = repository.getOrCreateActiveConversation(null)
+                preferences.setActiveMentorConversationId(remaining.id)
+            }
+            _events.emit(UiEvent.ShowMessage("Conversation deleted."))
+        }
+    }
+
+    fun addManualMentorMemory(category: MemoryCategory, content: String) {
+        val clean = content.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val key = "manual_${category.name.lowercase()}_${clean.lowercase().hashCode().toUInt()}"
+            repository.upsertMentorMemory(
+                category = category,
+                memoryKey = key,
+                content = clean,
+                importance = 5,
+                sourceConversationId = activeConversationId.value.takeIf { it > 0L }
+            )
+            _events.emit(UiEvent.ShowMessage("Memory saved for WAIFU AI."))
+        }
+    }
+
+    fun deleteMentorMemory(id: Long) {
+        viewModelScope.launch {
+            repository.deleteMentorMemory(id)
+            _events.emit(UiEvent.ShowMessage("Memory removed."))
+        }
+    }
 
     fun requestAutoRealityCheck() {
         sendMentorMessage(
@@ -1117,7 +1541,12 @@ class StudyViewModel(
             _mentorUiState.value = MentorUiState.Loading
             var lastStreamedText = ""
             try {
-                val allHistory = repository.getAllMentorMessages()
+                val conv = repository.getOrCreateActiveConversation(
+                    preferredId = activeConversationId.value.takeIf { it > 0L }
+                )
+                preferences.setActiveMentorConversationId(conv.id)
+
+                val allHistory = repository.getMessagesForConversation(conv.id)
                 val lastMessage = allHistory.lastOrNull()
                 val alreadyPersistedRetryTurn = isRetry &&
                     lastMessage != null &&
@@ -1132,19 +1561,32 @@ class StudyViewModel(
 
                 if (!alreadyPersistedRetryTurn) {
                     repository.addMentorMessage(
+                        conversationId = conv.id,
                         isFromUser = true,
                         text = effectivePrompt,
                         hasImage = attachedBitmap != null
                     )
+                    repository.updateConversationTitleIfDefault(conv.id, effectivePrompt)
                 }
 
+                val memories = repository.getAllMentorMemories()
                 val snapshotState = uiState.value
                 mentorService.streamMentorReply(
                     priorMessages = priorHistory,
                     userPrompt = effectivePrompt,
                     attachedBitmap = attachedBitmap,
                     uiState = snapshotState,
-                    userApiKey = snapshotState.userGeminiApiKey
+                    userApiKey = snapshotState.userGeminiApiKey,
+                    preferredModel = snapshotState.preferredGeminiModel,
+                    memories = memories,
+                    conversationSummary = conv.summary,
+                    onModelResolved = { resolvedModel ->
+                        if (resolvedModel.isNotBlank() && resolvedModel != snapshotState.preferredGeminiModel) {
+                            viewModelScope.launch {
+                                preferences.setPreferredGeminiModel(resolvedModel)
+                            }
+                        }
+                    }
                 ).collect { fullTextSoFar ->
                     lastStreamedText = fullTextSoFar
                     _mentorUiState.value = MentorUiState.Streaming(fullTextSoFar)
@@ -1152,19 +1594,42 @@ class StudyViewModel(
 
                 if (lastStreamedText.isNotBlank()) {
                     repository.addMentorMessage(
+                        conversationId = conv.id,
                         isFromUser = false,
                         text = lastStreamedText
                     )
+                    val extracted = MentorMemoryManager.extractCandidateMemories(
+                        userPrompt = effectivePrompt,
+                        assistantReply = lastStreamedText
+                    )
+                    extracted.forEach { cand ->
+                        repository.upsertMentorMemory(
+                            category = cand.category,
+                            memoryKey = cand.memoryKey,
+                            content = cand.content,
+                            importance = cand.importance,
+                            sourceConversationId = conv.id
+                        )
+                    }
+                    val updatedMessages = repository.getMessagesForConversation(conv.id)
+                    MentorMemoryManager.buildRollingSummaryIfNeeded(
+                        existingSummary = conv.summary,
+                        allMessages = updatedMessages,
+                        lastSummarizedCount = conv.messageCountAtSummary
+                    )?.let { (newSummary, countAtSummary) ->
+                        repository.updateConversationSummary(conv.id, newSummary, countAtSummary)
+                    }
                     lastFailedMentorPrompt = null
                     lastFailedMentorBitmap = null
                     _mentorUiState.value = MentorUiState.Idle
                 } else {
-                    _mentorUiState.value = MentorUiState.Error("Anas Pir returned an empty response.")
+                    _mentorUiState.value = MentorUiState.Error("WAIFU AI returned an empty response.")
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Anas Pir streaming timed out", e)
+                Log.e(TAG, "WAIFU AI streaming timed out", e)
                 if (lastStreamedText.isNotBlank()) {
-                    repository.addMentorMessage(isFromUser = false, text = lastStreamedText)
+                    val conv = repository.getOrCreateActiveConversation(activeConversationId.value.takeIf { it > 0L })
+                    repository.addMentorMessage(conversationId = conv.id, isFromUser = false, text = lastStreamedText)
                     lastFailedMentorPrompt = null
                     lastFailedMentorBitmap = null
                 }
@@ -1174,9 +1639,9 @@ class StudyViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Anas Pir AI call failed", e)
+                Log.e(TAG, "WAIFU AI call failed", e)
                 _mentorUiState.value = MentorUiState.Error(
-                    e.localizedMessage ?: "Failed to connect to Anas Pir AI."
+                    e.localizedMessage ?: "Failed to connect to WAIFU AI."
                 )
             }
         }
@@ -1195,8 +1660,13 @@ class StudyViewModel(
         lastFailedMentorBitmap = null
         _mentorUiState.value = MentorUiState.Idle
         viewModelScope.launch {
-            repository.clearMentorMessages()
-            _events.emit(UiEvent.ShowMessage("Anas Pir chat history cleared."))
+            val activeId = activeConversationId.value
+            if (activeId > 0L) {
+                repository.clearConversationMessages(activeId)
+            } else {
+                repository.clearMentorMessages()
+            }
+            _events.emit(UiEvent.ShowMessage("WAIFU AI chat history cleared."))
         }
     }
 }

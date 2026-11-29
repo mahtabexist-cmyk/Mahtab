@@ -3,13 +3,18 @@ package com.example.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,14 +58,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.local.RevisionScheduleMode
 import com.example.data.local.RevisionTaskEntity
 import com.example.domain.DateUtils
@@ -69,6 +77,8 @@ import com.example.domain.RoutineSummary
 import com.example.domain.StudyLabSummary
 import com.example.domain.StudyReportSummary
 import com.example.ui.state.FocusTimerState
+import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.tabularMono
 import java.util.Locale
 
 @Composable
@@ -76,13 +86,10 @@ fun StudyLabHeroCard(
     studyLab: StudyLabSummary,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("study_lab_hero_card"),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    HeroBannerScrimCard(
+        imageRes = R.drawable.img_study_lab_banner,
+        contentDescription = "Study Lab Anime Desk Banner",
+        modifier = modifier.testTag("study_lab_hero_card")
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -92,12 +99,14 @@ fun StudyLabHeroCard(
                 Text(
                     text = "STUDY LAB & COMMAND TOOLS",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    color = AcademyColors.cyanElectric,
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = "Focus, Spaced Revision & Performance",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
                 )
             }
 
@@ -108,19 +117,19 @@ fun StudyLabHeroCard(
                 HeroStatMini(
                     label = "Due Revision",
                     value = DateUtils.toBnNum(studyLab.dueRevisions.size),
-                    accent = if (studyLab.dueRevisions.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    accent = if (studyLab.dueRevisions.isNotEmpty()) AcademyColors.sakuraGlow else AcademyColors.cyanElectric,
                     modifier = Modifier.weight(1f)
                 )
                 HeroStatMini(
                     label = "Weak Topics",
                     value = DateUtils.toBnNum(studyLab.unresolvedWeakTopicsCount),
-                    accent = MaterialTheme.colorScheme.tertiary,
+                    accent = AcademyColors.lanternWarm,
                     modifier = Modifier.weight(1f)
                 )
                 HeroStatMini(
                     label = "Model Tests",
                     value = DateUtils.toBnNum(studyLab.examResults.size),
-                    accent = MaterialTheme.colorScheme.secondary,
+                    accent = AcademyColors.onlineEmerald,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -138,23 +147,23 @@ private fun HeroStatMini(
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        color = Color(0xCC0B1222),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineSmall.tabularMono(),
                 fontWeight = FontWeight.Bold,
                 color = accent
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Color(0xFFCBD5E1),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -176,6 +185,14 @@ fun FocusTimerCard(
         ?: routine.activeDaySpec
     val activePresetMin = timerState.presetSeconds / 60
     val activeDayMinutes = (routine.activeDayStudySeconds / 60L).toInt()
+    val animatedRingProgress by animateFloatAsState(
+        targetValue = if (timerState.progressFraction.isFinite()) timerState.progressFraction.coerceIn(0f, 1f) else 0f,
+        animationSpec = tween(durationMillis = 260),
+        label = "timer_ring_progress"
+    )
+    val ringTrackColor = MaterialTheme.colorScheme.surfaceVariant
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
 
     Surface(
         modifier = modifier
@@ -183,7 +200,7 @@ fun FocusTimerCard(
             .testTag("focus_timer_card"),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -220,11 +237,13 @@ fun FocusTimerCard(
                 }
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f))
                 ) {
                     Text(
                         text = "আজ: ${DateUtils.toBnNum(activeDayMinutes)}m",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.tabularMono(),
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
@@ -251,25 +270,60 @@ fun FocusTimerCard(
 
             Surface(
                 shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                border = BorderStroke(1.dp, AcademyColors.glassBorderColor()),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = DateUtils.formatTimerClock(timerState.secondsLeft),
-                        style = MaterialTheme.typography.displayLarge.copy(fontFamily = FontFamily.Monospace),
-                        fontWeight = FontWeight.Bold,
-                        color = if (timerState.isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.testTag("focus_timer_clock")
-                    )
-                    SmoothProgressBar(
-                        progress = timerState.progressFraction,
-                        height = 8.dp
-                    )
+                    Box(
+                        modifier = Modifier.size(168.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeWidth = 10.dp.toPx()
+                            drawArc(
+                                color = ringTrackColor,
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            )
+                            if (timerState.isRunning) {
+                                drawCircle(
+                                    color = primaryColor.copy(alpha = 0.08f),
+                                    radius = size.minDimension * 0.42f
+                                )
+                            }
+                            drawArc(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(primaryColor, secondaryColor)
+                                ),
+                                startAngle = -90f,
+                                sweepAngle = 360f * animatedRingProgress,
+                                useCenter = false,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = DateUtils.formatTimerClock(timerState.secondsLeft),
+                                style = MaterialTheme.typography.displayLarge.tabularMono(),
+                                fontWeight = FontWeight.Bold,
+                                color = if (timerState.isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag("focus_timer_clock")
+                            )
+                            Text(
+                                text = if (timerState.isRunning) "LIVE FOCUS" else "${activePresetMin} MIN",
+                                style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                color = if (timerState.isRunning) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                     Text(
                         text = timerState.statusMessage,
                         style = MaterialTheme.typography.bodySmall,
@@ -329,13 +383,13 @@ fun WeeklyGoalAndStreakCard(
     var manualMinutesText by remember { mutableStateOf("") }
     var manualError by remember { mutableStateOf<String?>(null) }
 
-    Surface(
+            Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("weekly_goal_streak_card"),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -354,7 +408,7 @@ fun WeeklyGoalAndStreakCard(
                     )
                     Text(
                         text = "${DateUtils.formatHoursMinutes(studyLab.weeklyStudySeconds)} / ${studyLab.weeklyTargetHours}h (${studyLab.weeklyProgressPercent}%)",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.tabularMono(),
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -375,7 +429,7 @@ fun WeeklyGoalAndStreakCard(
                         )
                         Text(
                             text = "${DateUtils.toBnNum(studyLab.completionStreakDays)} দিনের streak",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.tabularMono(),
                             color = MaterialTheme.colorScheme.onTertiaryContainer
                         )
                     }
@@ -385,7 +439,8 @@ fun WeeklyGoalAndStreakCard(
             SmoothProgressBar(
                 progress = studyLab.weeklyProgressPercent / 100f,
                 height = 10.dp,
-                color = MaterialTheme.colorScheme.secondary
+                color = MaterialTheme.colorScheme.secondary,
+                secondaryColor = MaterialTheme.colorScheme.primary
             )
 
             // Adjust weekly hours (1..80h)
@@ -413,7 +468,7 @@ fun WeeklyGoalAndStreakCard(
                     }
                     Text(
                         text = "${studyLab.weeklyTargetHours}h",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.tabularMono(),
                         fontWeight = FontWeight.Bold
                     )
                     IconButton(
@@ -857,7 +912,7 @@ fun RoutineAnalyticsCard(
             .testTag("routine_analytics_card"),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -892,12 +947,13 @@ fun RoutineAnalyticsCard(
                         )
                         Text(
                             text = "${DateUtils.toBnNum(group.completedDays)}/${DateUtils.toBnNum(group.totalDays)} দিন (${group.percentage}%)",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.tabularMono(),
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     SmoothProgressBar(
                         progress = group.percentage / 100f,
+                        secondaryColor = MaterialTheme.colorScheme.secondary,
                         height = 7.dp
                     )
                 }

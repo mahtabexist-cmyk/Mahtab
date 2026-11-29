@@ -8,6 +8,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
+val SpaceGroteskFamily = FontFamily(
+    Font(R.font.space_grotesk, FontWeight.Normal)
+)
+
+val JetBrainsMonoFamily = FontFamily(
+    Font(R.font.jetbrains_mono, FontWeight.Normal)
+)
+
 val PlusJakartaSansFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Normal)
 )
@@ -16,29 +24,41 @@ val HindSiliguriFamily = FontFamily(
     Font(R.font.hind_siliguri, FontWeight.Normal)
 )
 
+fun TextStyle.tabularMono(): TextStyle = copy(
+    fontFamily = JetBrainsMonoFamily,
+    fontFeatureSettings = "tnum"
+)
+
 val Typography = Typography(
     displayLarge = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = SpaceGroteskFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 40.sp,
-        lineHeight = 46.sp,
-        letterSpacing = (-0.5).sp
+        fontSize = 38.sp,
+        lineHeight = 44.sp,
+        letterSpacing = (-0.6).sp
     ),
     headlineLarge = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = SpaceGroteskFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
-        letterSpacing = (-0.25).sp
+        letterSpacing = (-0.3).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = SpaceGroteskFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
-        lineHeight = 28.sp
+        lineHeight = 28.sp,
+        letterSpacing = (-0.2).sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = SpaceGroteskFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp
     ),
     titleLarge = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = SpaceGroteskFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 19.sp,
         lineHeight = 26.sp
@@ -65,13 +85,13 @@ val Typography = Typography(
         fontFamily = HindSiliguriFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 20.sp
+        lineHeight = 21.sp
     ),
     bodySmall = TextStyle(
         fontFamily = HindSiliguriFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 16.sp
+        lineHeight = 17.sp
     ),
     labelLarge = TextStyle(
         fontFamily = PlusJakartaSansFamily,
@@ -89,6 +109,7 @@ val Typography = Typography(
         fontFamily = PlusJakartaSansFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 14.sp
+        lineHeight = 14.sp,
+        letterSpacing = 0.25.sp
     )
 )

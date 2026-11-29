@@ -1,19 +1,30 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,7 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AddTask
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -32,7 +43,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.PendingActions
-import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.TrackChanges
@@ -62,12 +72,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.local.ChapterEntity
 import com.example.data.local.RevisionTaskEntity
 import com.example.domain.DashboardSummary
@@ -79,12 +94,17 @@ import com.example.domain.StudyReportSummary
 import com.example.ui.components.ChapterItemRow
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.HeroBannerScrimCard
 import com.example.ui.components.RoutineExplorerSection
 import com.example.ui.components.SmoothProgressBar
 import com.example.ui.components.StatTile
 import com.example.ui.components.StudyDatePickerDialog
 import com.example.ui.components.SubjectProgressCard
+import com.example.ui.components.WaifuAvatarFrame
 import com.example.ui.components.formatPercent
+import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.tabularMono
 import java.util.Locale
 
 @Composable
@@ -118,6 +138,10 @@ fun DashboardScreen(
     var selectedSubTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Today, 1 = 154-Day Routine
     var showExamDatePicker by remember { mutableStateOf(false) }
     var showMissDayDialog by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = selectedSubTab == 1) {
+        selectedSubTab = 0
+    }
 
     if (showExamDatePicker) {
         StudyDatePickerDialog(
@@ -200,8 +224,8 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 720.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item { switcherHeader() }
 
@@ -427,6 +451,13 @@ private fun AnasPirBannerCard(
     onOpenMentor: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val gradient = Brush.linearGradient(
+        colors = listOf(
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.72f),
+            MaterialTheme.colorScheme.surface
+        )
+    )
     Box(modifier = modifier.testTag("open_anas_pir_card")) {
         Surface(
             modifier = Modifier
@@ -435,31 +466,23 @@ private fun AnasPirBannerCard(
                 .clickable(onClick = onOpenMentor)
                 .testTag("open_anas_pir_button"),
             shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f))
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .background(gradient)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.errorContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.LocalFireDepartment,
-                        contentDescription = "Anas Pir AI",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                WaifuAvatarFrame(
+                    size = 36.dp,
+                    showOnlineDot = true
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Anas Pir AI",
+                        text = "WAIFU AI",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -468,8 +491,8 @@ private fun AnasPirBannerCard(
                     )
                     Text(
                         text = "${dashboard.completedChapters}/${dashboard.totalChapters} ch · +${DateUtils.toBnNum(routine.shiftDays)}d",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall.tabularMono(),
+                        color = MaterialTheme.colorScheme.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -486,6 +509,13 @@ private fun FocusWatchBannerCard(
     onOpenWatch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val gradient = Brush.linearGradient(
+        colors = listOf(
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.55f else 0.72f),
+            MaterialTheme.colorScheme.surface
+        )
+    )
     Box(modifier = modifier.testTag("open_focus_watch_card")) {
         Surface(
             modifier = Modifier
@@ -494,27 +524,42 @@ private fun FocusWatchBannerCard(
                 .clickable(onClick = onOpenWatch)
                 .testTag("open_focus_watch_button"),
             shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .background(gradient)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PlayCircle,
+                    Image(
+                        painter = painterResource(id = R.drawable.img_focus_watch_banner),
                         contentDescription = "Focus Watch",
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(16.dp)
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0x73080B14)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -532,8 +577,8 @@ private fun FocusWatchBannerCard(
                     }
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall.tabularMono(),
+                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -549,16 +594,16 @@ private fun CommandStatusStrip(
     studyReport: StudyReportSummary,
     onOpenTimerTab: () -> Unit
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    HeroBannerScrimCard(
+        imageRes = R.drawable.img_academy_hero_banner,
+        contentDescription = "Neo-Tokyo Academy Skyline",
+        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -570,37 +615,56 @@ private fun CommandStatusStrip(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
-                        color = MaterialTheme.colorScheme.primary,
+                        color = AcademyColors.cyanElectric,
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
                             text = "HSC 2027",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF031926),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                     if (routine.shiftDays > 0) {
                         Surface(
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            color = AcademyColors.lanternWarm.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, AcademyColors.lanternWarm.copy(alpha = 0.6f)),
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
                                 text = "+${DateUtils.toBnNum(routine.shiftDays)} দিন শিফট",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                color = AcademyColors.lanternWarm,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
                     }
                 }
-                TextButton(
+                Surface(
                     onClick = onOpenTimerTab,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    color = Color.White.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
                 ) {
-                    Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.size(4.dp))
-                    Text("Focus Timer", maxLines = 1)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Timer,
+                            contentDescription = null,
+                            tint = AcademyColors.cyanElectric,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Focus Timer",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
@@ -612,42 +676,47 @@ private fun CommandStatusStrip(
                     Text(
                         text = "টার্গেট",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Color.White.copy(alpha = 0.72f)
                     )
                     Text(
                         text = DateUtils.formatBnDate(routine.finalTargetDateEpoch, includeYear = true),
-                        style = MaterialTheme.typography.labelLarge
+                        style = MaterialTheme.typography.labelLarge.tabularMono(),
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
                     )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "সম্পন্ন",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Color.White.copy(alpha = 0.72f)
                     )
                     Text(
                         text = "${DateUtils.toBnNum(routine.completedRoutineDays)} / ${DateUtils.toBnNum(routine.totalRoutineDays)} দিন",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
+                        style = MaterialTheme.typography.labelLarge.tabularMono(),
+                        fontWeight = FontWeight.Bold,
+                        color = AcademyColors.cyanElectric
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = "ফোকাস টাইম",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Color.White.copy(alpha = 0.72f)
                     )
                     Text(
                         text = DateUtils.formatHoursMinutes(routine.totalStudySeconds),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.secondary
+                        style = MaterialTheme.typography.labelLarge.tabularMono(),
+                        fontWeight = FontWeight.Bold,
+                        color = AcademyColors.sakuraGlow
                     )
                 }
             }
 
             Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0x99080B14),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onOpenTimerTab)
@@ -659,8 +728,8 @@ private fun CommandStatusStrip(
                 ) {
                     Text(
                         text = "Today: Pomodoro ${DateUtils.toBnNum((studyReport.todayPomodoroSeconds / 60L).toInt())}m · Video Class ${DateUtils.toBnNum((studyReport.todayOnlineSeconds / 60L).toInt())}m",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                        color = Color.White.copy(alpha = 0.9f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -668,7 +737,7 @@ private fun CommandStatusStrip(
                     Text(
                         text = "Report →",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = AcademyColors.cyanElectric,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -778,6 +847,7 @@ private fun ActiveRoutineDayCard(
     onToggleChecklistItem: (Int) -> Unit,
     onSaveNote: (String) -> Unit
 ) {
+    val isDark = LocalIsDarkTheme.current
     val daySpec = routine.activeDaySpec
     val dayState = routine.activeDayState
     val checks = dayState.checklist()
@@ -794,288 +864,324 @@ private fun ActiveRoutineDayCard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column {
-            // Card top bar
-            Row(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            // Asymmetric Neo-Tokyo gradient stripe
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(AcademyColors.accentStripeBrush(isDark))
+            )
+
+            Column(modifier = Modifier.weight(1f)) {
+                // Card top bar
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.secondary)
-                    )
-                    Text(
-                        text = "ACTIVE STUDY DAY",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { onNavigateDay(-1) },
-                        enabled = daySpec.dayIndex > 0,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("routine_prev_day_button")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Previous day"
-                        )
-                    }
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(
-                            text = "Day ${DateUtils.toBnNum(daySpec.dayNumber)} of ${DateUtils.toBnNum(routine.totalRoutineDays)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onNavigateDay(1) },
-                        enabled = daySpec.dayIndex < routine.totalRoutineDays - 1,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("routine_next_day_button")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Next day"
-                        )
-                    }
-                }
-            }
-
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Badges
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = DateUtils.formatBnDate(
-                                routine.activeDayDateEpoch,
-                                includeYear = true,
-                                includeWeekday = true
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        val prefix = if (daySpec.part != "Revision") "#${DateUtils.toBnNum(daySpec.chapterNum)} • " else ""
-                        Text(
-                            text = "$prefix${daySpec.subject}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = "অধ্যায়ের ${DateUtils.toBnNum(daySpec.chapterDayNum)}ম দিন / ${DateUtils.toBnNum(daySpec.chapterTotalDays)} দিন",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                    Text(
-                        text = "আজ ফোকাস: ${DateUtils.toBnNum((routine.activeDayStudySeconds / 60L).toInt())} মিনিট",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = daySpec.chapterTitle,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("active_routine_chapter_title")
-                    )
-                    Text(
-                        text = Master154Routine.getStudyRuleHint(daySpec.chapterTotalDays, daySpec.part),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                // Primary Actions
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onToggleDayComplete,
-                        colors = if (dayState.isCompleted) {
-                            ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        } else {
-                            ButtonDefaults.buttonColors()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("mark_routine_day_done_button")
-                    ) {
-                        Icon(
-                            imageVector = if (dayState.isCompleted) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.size(8.dp))
-                        Text(
-                            if (dayState.isCompleted) "সম্পন্ন হয়েছে (আনটিক করতে চাপো)"
-                            else "আজকের পড়া সম্পন্ন (টিক দাও)"
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = onMissDayClick,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("miss_routine_day_button")
-                    ) {
-                        Icon(
-                            Icons.Outlined.Schedule,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.size(8.dp))
-                        Text("আজকে মিস গেছে (কাল থেকে শুরু)")
-                    }
-                }
-
-                HorizontalDivider()
-
-                // 5-Step Checklist
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "আজকের অধ্যায়ের চেকলিস্ট",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(6.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondary)
+                        )
                         Text(
-                            text = "${DateUtils.toBnNum(checkedCount)} / ৫",
+                            text = "ACTIVE STUDY DAY",
                             style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.secondary
                         )
                     }
-                }
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Master154Routine.DAILY_CHECKLIST_ITEMS.forEachIndexed { idx, label ->
-                        val checked = checks.getOrElse(idx) { false }
-                        Surface(
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { onNavigateDay(-1) },
+                            enabled = daySpec.dayIndex > 0,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable { onToggleChecklistItem(idx) }
-                                .testTag("routine_checklist_item_$idx"),
-                            shape = MaterialTheme.shapes.small,
-                            color = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                                else MaterialTheme.colorScheme.outlineVariant
-                            )
+                                .minimumInteractiveComponentSize()
+                                .testTag("routine_prev_day_button")
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(
-                                            if (checked) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.surface
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (checked) {
-                                        Icon(
-                                            Icons.Filled.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (checked) MaterialTheme.colorScheme.onSurfaceVariant
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None
-                                )
-                            }
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "Previous day"
+                            )
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = "Day ${DateUtils.toBnNum(daySpec.dayNumber)} of ${DateUtils.toBnNum(routine.totalRoutineDays)}",
+                                style = MaterialTheme.typography.labelMedium.tabularMono(),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onNavigateDay(1) },
+                            enabled = daySpec.dayIndex < routine.totalRoutineDays - 1,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("routine_next_day_button")
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Next day"
+                            )
                         }
                     }
                 }
 
-                HorizontalDivider()
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Badges
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = DateUtils.formatBnDate(
+                                    routine.activeDayDateEpoch,
+                                    includeYear = true,
+                                    includeWeekday = true
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            val prefix = if (daySpec.part != "Revision") "#${DateUtils.toBnNum(daySpec.chapterNum)} • " else ""
+                            Text(
+                                text = "$prefix${daySpec.subject}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
 
-                // Auto-saved Daily Note
-                OutlinedTextField(
-                    value = noteDraft,
-                    onValueChange = {
-                        noteDraft = it
-                        onSaveNote(it)
-                    },
-                    label = { Text("আজকের নোট / বাকি থাকা টপিক (অটো সেভ)") },
-                    placeholder = { Text("যেমন: আজকের কোন সূত্র বা অঙ্কটা কালকে রিভিশন দিতে হবে...") },
-                    minLines = 2,
-                    maxLines = 4,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("routine_daily_note_input")
-                )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "অধ্যায়ের ${DateUtils.toBnNum(daySpec.chapterDayNum)}ম দিন / ${DateUtils.toBnNum(daySpec.chapterTotalDays)} দিন",
+                                style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        Text(
+                            text = "আজ ফোকাস: ${DateUtils.toBnNum((routine.activeDayStudySeconds / 60L).toInt())} মিনিট",
+                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = daySpec.chapterTitle,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("active_routine_chapter_title")
+                        )
+                        Text(
+                            text = Master154Routine.getStudyRuleHint(daySpec.chapterTotalDays, daySpec.part),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    // Primary Actions
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onToggleDayComplete,
+                            colors = if (dayState.isCompleted) {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            } else {
+                                ButtonDefaults.buttonColors()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("mark_routine_day_done_button")
+                        ) {
+                            Icon(
+                                imageVector = if (dayState.isCompleted) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.size(8.dp))
+                            Text(
+                                if (dayState.isCompleted) "সম্পন্ন হয়েছে (আনটিক করতে চাপো)"
+                                else "আজকের পড়া সম্পন্ন (টিক দাও)"
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onMissDayClick,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("miss_routine_day_button")
+                        ) {
+                            Icon(
+                                Icons.Outlined.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.size(8.dp))
+                            Text("আজকে মিস গেছে (কাল থেকে শুরু)")
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    // 5-Step Checklist
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "আজকের অধ্যায়ের চেকলিস্ট",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "${DateUtils.toBnNum(checkedCount)} / ৫",
+                                style = MaterialTheme.typography.labelMedium.tabularMono(),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Master154Routine.DAILY_CHECKLIST_ITEMS.forEachIndexed { idx, label ->
+                            val checked = checks.getOrElse(idx) { false }
+                            val rowBg by animateColorAsState(
+                                targetValue = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                                animationSpec = tween(durationMillis = 180),
+                                label = "check_bg_$idx"
+                            )
+                            val boxScale by animateFloatAsState(
+                                targetValue = if (checked) 1.12f else 1.0f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                ),
+                                label = "check_scale_$idx"
+                            )
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable { onToggleChecklistItem(idx) }
+                                    .testTag("routine_checklist_item_$idx"),
+                                shape = MaterialTheme.shapes.small,
+                                color = rowBg,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                    else MaterialTheme.colorScheme.outlineVariant
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .scale(boxScale)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(
+                                                if (checked) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.surface
+                                            )
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                                shape = RoundedCornerShape(6.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (checked) {
+                                            Icon(
+                                                Icons.Filled.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (checked) MaterialTheme.colorScheme.onSurfaceVariant
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    // Auto-saved Daily Note
+                    OutlinedTextField(
+                        value = noteDraft,
+                        onValueChange = {
+                            noteDraft = it
+                            onSaveNote(it)
+                        },
+                        label = { Text("আজকের নোট / বাকি থাকা টপিক (অটো সেভ)") },
+                        placeholder = { Text("যেমন: আজকের কোন সূত্র বা অঙ্কটা কালকে রিভিশন দিতে হবে...") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("routine_daily_note_input")
+                    )
+                }
             }
         }
     }
@@ -1085,7 +1191,7 @@ private fun ActiveRoutineDayCard(
 private fun OverallPrepCard(dashboard: DashboardSummary) {
     val gradient = Brush.linearGradient(
         colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
             MaterialTheme.colorScheme.surface
         )
     )
@@ -1122,7 +1228,7 @@ private fun OverallPrepCard(dashboard: DashboardSummary) {
                 }
                 Text(
                     text = formatPercent(dashboard.overallPercentage),
-                    style = MaterialTheme.typography.displayLarge,
+                    style = MaterialTheme.typography.displayLarge.tabularMono(),
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.testTag("dashboard_overall_percent")
                 )
@@ -1132,6 +1238,7 @@ private fun OverallPrepCard(dashboard: DashboardSummary) {
                 progress = dashboard.overallPercentage / 100f,
                 height = 10.dp,
                 color = MaterialTheme.colorScheme.primary,
+                secondaryColor = MaterialTheme.colorScheme.secondary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant
             )
 
@@ -1230,7 +1337,7 @@ private fun ExamCountdownCard(
                         }
                         Text(
                             text = headline,
-                            style = MaterialTheme.typography.headlineLarge,
+                            style = MaterialTheme.typography.headlineLarge.tabularMono(),
                             color = if (countdown.isExamPassed) {
                                 MaterialTheme.colorScheme.error
                             } else {
@@ -1247,7 +1354,8 @@ private fun ExamCountdownCard(
 
                     Surface(
                         color = MaterialTheme.colorScheme.tertiaryContainer,
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f))
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1260,7 +1368,7 @@ private fun ExamCountdownCard(
                             )
                             Text(
                                 text = if (dashboard.remainingChapters == 0) "0.0 ch/day" else "$paceFormatted ch/day",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleSmall.tabularMono(),
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.testTag("required_daily_pace_text")
@@ -1321,7 +1429,7 @@ private fun DailyProgressCard(dashboard: DashboardSummary) {
                 }
                 Text(
                     text = "${dashboard.todayCompletedChapters}/${dashboard.todayTargetChapters} ch",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleLarge.tabularMono(),
                     color = MaterialTheme.colorScheme.secondary
                 )
             }

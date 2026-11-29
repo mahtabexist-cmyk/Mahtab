@@ -58,6 +58,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.DateUtils
 import com.example.domain.StudyLabSummary
+import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.tabularMono
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -149,7 +151,7 @@ fun ExamMarksTrackerCard(
             .testTag("exam_marks_tracker_card"),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -179,7 +181,7 @@ fun ExamMarksTrackerCard(
                         Text(
                             text = if (studyLab.examResults.isEmpty()) "মডেল টেস্ট ও কলেজ পরীক্ষার নম্বর"
                             else "Overall Avg: ${String.format(Locale.US, "%.1f%%", studyLab.overallExamAveragePercent)}",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.tabularMono(),
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -343,7 +345,7 @@ fun ExamMarksTrackerCard(
                             )
                             Text(
                                 text = String.format(Locale.US, "%.1f%%", avg.averagePercent),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.tabularMono(),
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -429,7 +431,8 @@ fun ExamMarksTrackerCard(
                                 ) {
                                     Text(
                                         text = String.format(Locale.US, "%.1f%%", result.percentage),
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelMedium.tabularMono(),
+                                        fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
@@ -474,7 +477,7 @@ fun WeakTopicNotebookCard(
             .testTag("weak_topic_notebook_card"),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

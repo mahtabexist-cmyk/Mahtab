@@ -9,6 +9,9 @@ import com.example.data.local.DailyStudyLogEntity
 import com.example.data.local.ExamResultEntity
 import com.example.data.local.ExamSettingsEntity
 import com.example.data.local.ExtraMissionEntity
+import com.example.data.local.MemoryCategory
+import com.example.data.local.MentorConversationEntity
+import com.example.data.local.MentorMemoryEntity
 import com.example.data.local.MentorMessageEntity
 import com.example.data.local.MissionChapterCrossRef
 import com.example.data.local.MissionEntity
@@ -25,6 +28,10 @@ import com.example.data.local.WeakTopicEntity
 import com.example.domain.DateUtils
 import com.example.domain.Master154Routine
 import com.example.domain.YouTubeUrlParser
+import com.example.firebase.CloudDocIds
+import com.example.firebase.CloudSnapshotBundle
+import com.example.watch.FetchedPlaylistEpisode
+import com.example.watch.PlaylistFetchResult
 import com.example.watch.YouTubePlaylistFetcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -49,6 +56,23 @@ data class RevisionCompletionOutcome(
     val nextDueEpochDay: Long? = null
 )
 
+data class LocalStudySnapshot(
+    val settings: ExamSettingsEntity?,
+    val subjectsWithChapters: List<SubjectWithChapters>,
+    val missionsWithChapters: List<MissionWithChapters>,
+    val routineDays: List<RoutineDayStateEntity>,
+    val extraMissions: List<ExtraMissionEntity>,
+    val revisionTasks: List<RevisionTaskEntity>,
+    val examResults: List<ExamResultEntity>,
+    val weakTopics: List<WeakTopicEntity>,
+    val studyVideos: List<StudyVideoEntity>,
+    val playlistEpisodes: List<PlaylistEpisodeEntity>,
+    val dailyStudyLogs: List<DailyStudyLogEntity>,
+    val mentorConversations: List<MentorConversationEntity>,
+    val mentorMessages: List<MentorMessageEntity>,
+    val mentorMemories: List<MentorMemoryEntity>
+)
+
 class StudyRepository(private val db: AppDatabase) {
     private val subjectDao = db.subjectDao()
     private val chapterDao = db.chapterDao()
@@ -59,11 +83,14 @@ class StudyRepository(private val db: AppDatabase) {
     private val revisionTaskDao = db.revisionTaskDao()
     private val examResultDao = db.examResultDao()
     private val weakTopicDao = db.weakTopicDao()
+    private val mentorConversationDao = db.mentorConversationDao()
     private val mentorMessageDao = db.mentorMessageDao()
+    private val mentorMemoryDao = db.mentorMemoryDao()
     private val studyVideoDao = db.studyVideoDao()
     private val playlistEpisodeDao = db.playlistEpisodeDao()
     private val dailyStudyLogDao = db.dailyStudyLogDao()
     private val seedMutex = Mutex()
+    private val conversationMutex = Mutex()
 
     val subjectsWithChapters: Flow<List<SubjectWithChapters>> =
         subjectDao.observeSubjectsWithChapters().map { list ->
@@ -112,8 +139,14 @@ class StudyRepository(private val db: AppDatabase) {
     val weakTopics: Flow<List<WeakTopicEntity>> =
         weakTopicDao.observeAllWeakTopics()
 
+    val mentorConversations: Flow<List<MentorConversationEntity>> =
+        mentorConversationDao.observeConversations()
+
     val mentorMessages: Flow<List<MentorMessageEntity>> =
         mentorMessageDao.observeMessages()
+
+    val mentorMemories: Flow<List<MentorMemoryEntity>> =
+        mentorMemoryDao.observeAllMemories()
 
     val studyVideos: Flow<List<StudyVideoEntity>> =
         studyVideoDao.observeAllStudyVideos()
@@ -124,11 +157,13 @@ class StudyRepository(private val db: AppDatabase) {
     val dailyStudyLogs: Flow<List<DailyStudyLogEntity>> =
         dailyStudyLogDao.observeAllLogs()
 
+    fun observeMessagesForConversation(conversationId: Long): Flow<List<MentorMessageEntity>> =
+        mentorMessageDao.observeMessagesForConversation(conversationId)
+
     suspend fun addStudyVideo(
         title: String,
         rawUrl: String,
-        subjectLabel: String,
-        preferInAppEmbed: Boolean? = null
+        subjectLabel: String
     ): OperationResult<Long> {
         val trimmedTitle = title.trim()
         if (trimmedTitle.isEmpty()) {
@@ -145,7 +180,7 @@ class StudyRepository(private val db: AppDatabase) {
                 playlistId = parsed.playlistId,
                 subjectLabel = cleanSubject,
                 isPlaylist = parsed.isPlaylist,
-                preferInAppEmbed = preferInAppEmbed,
+                preferInAppEmbed = null,
                 lastWatchedVideoId = parsed.videoId
             )
         )
@@ -158,14 +193,25 @@ class StudyRepository(private val db: AppDatabase) {
         val playlistId = course.playlistId?.takeIf { it.isNotBlank() }
         val existingByVideoId = playlistEpisodeDao.getEpisodesForCourse(courseId).associateBy { it.videoId }
 
-        val fetched = if (playlistId != null) {
-            YouTubePlaylistFetcher.fetchPlaylistEpisodes(
-                playlistId = playlistId,
-                fallbackFirstVideoId = course.videoId
-            )
+        val fetched: List<FetchedPlaylistEpisode> = if (playlistId != null) {
+            when (
+                val res = YouTubePlaylistFetcher.fetchPlaylistResult(
+                    playlistId = playlistId,
+                    fallbackFirstVideoId = course.videoId
+                )
+            ) {
+                is PlaylistFetchResult.Success -> res.episodes
+                is PlaylistFetchResult.Failure -> {
+                    return if (existingByVideoId.isNotEmpty()) {
+                        OperationResult.Success(existingByVideoId.size)
+                    } else {
+                        OperationResult.Error(res.message)
+                    }
+                }
+            }
         } else if (!course.videoId.isNullOrBlank()) {
             listOf(
-                com.example.watch.FetchedPlaylistEpisode(
+                FetchedPlaylistEpisode(
                     videoId = course.videoId,
                     episodeIndex = 1,
                     title = course.title,
@@ -180,7 +226,7 @@ class StudyRepository(private val db: AppDatabase) {
             return if (existingByVideoId.isNotEmpty()) {
                 OperationResult.Success(existingByVideoId.size)
             } else {
-                OperationResult.Error("Could not load playlist lectures. Check internet or try Browser Sheet.")
+                OperationResult.Error("Could not find any lectures in this playlist.")
             }
         }
 
@@ -220,35 +266,200 @@ class StudyRepository(private val db: AppDatabase) {
         studyVideoDao.setWatched(id, watched)
     }
 
-    suspend fun setStudyVideoPreferredMode(id: Long, preferInAppEmbed: Boolean?) {
-        studyVideoDao.setPreferredMode(id, preferInAppEmbed)
-    }
-
     suspend fun deleteStudyVideo(id: Long) {
         studyVideoDao.deleteById(id)
     }
 
+    // ---------------------------------------------------------
+    // Multi-Turn Mentor Conversations & Structured Memories
+    // ---------------------------------------------------------
+    suspend fun getOrCreateActiveConversation(preferredId: Long? = null): MentorConversationEntity {
+        return conversationMutex.withLock {
+            if (preferredId != null && preferredId > 0L) {
+                mentorConversationDao.getConversationById(preferredId)?.let { return@withLock it }
+            }
+            val existing = mentorConversationDao.getAllConversations().firstOrNull()
+            if (existing != null) return@withLock existing
+
+            val now = System.currentTimeMillis()
+            val newId = mentorConversationDao.insertConversation(
+                MentorConversationEntity(
+                    title = "WAIFU AI Session",
+                    summary = "",
+                    messageCountAtSummary = 0,
+                    createdAtTimestamp = now,
+                    updatedAtTimestamp = now
+                )
+            )
+            mentorConversationDao.getConversationById(newId)
+                ?: MentorConversationEntity(
+                    id = newId,
+                    title = "WAIFU AI Session",
+                    createdAtTimestamp = now,
+                    updatedAtTimestamp = now
+                )
+        }
+    }
+
+    suspend fun createMentorConversation(title: String = "New Chat"): Long {
+        val now = System.currentTimeMillis()
+        val cleanTitle = title.trim().ifBlank { "New Chat" }.take(60)
+        return mentorConversationDao.insertConversation(
+            MentorConversationEntity(
+                title = cleanTitle,
+                summary = "",
+                messageCountAtSummary = 0,
+                createdAtTimestamp = now,
+                updatedAtTimestamp = now
+            )
+        )
+    }
+
+    suspend fun getMentorConversation(id: Long): MentorConversationEntity? =
+        mentorConversationDao.getConversationById(id)
+
+    suspend fun getFirstMentorConversationId(): Long? =
+        mentorConversationDao.getAllConversations().firstOrNull()?.id
+
+    suspend fun updateConversationTitleIfDefault(conversationId: Long, firstUserMessage: String) {
+        val conv = mentorConversationDao.getConversationById(conversationId) ?: return
+        val now = System.currentTimeMillis()
+        if (conv.title == "New Chat" || conv.title == "Anas Pir Session" || conv.title == "WAIFU AI Session") {
+            val cleaned = firstUserMessage
+                .replace("\n", " ")
+                .trim()
+                .take(42)
+                .ifBlank { conv.title }
+            mentorConversationDao.updateTitle(conversationId, cleaned, now)
+        } else {
+            mentorConversationDao.updateTitle(conversationId, conv.title, now)
+        }
+    }
+
+    suspend fun updateConversationSummary(
+        conversationId: Long,
+        summary: String,
+        messageCountAtSummary: Int
+    ) {
+        mentorConversationDao.updateSummary(
+            id = conversationId,
+            summary = summary.trim(),
+            messageCount = messageCountAtSummary.coerceAtLeast(0),
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    suspend fun deleteMentorConversation(conversationId: Long) {
+        db.withTransaction {
+            mentorMessageDao.clearConversationMessages(conversationId)
+            mentorConversationDao.deleteById(conversationId)
+        }
+    }
+
     suspend fun addMentorMessage(
+        conversationId: Long = 1L,
         isFromUser: Boolean,
         text: String,
         hasImage: Boolean = false,
         isError: Boolean = false
     ): Long {
-        return mentorMessageDao.insertMessage(
-            MentorMessageEntity(
-                isFromUser = isFromUser,
-                text = text,
-                hasImage = hasImage,
-                isError = isError
+        return db.withTransaction {
+            if (mentorConversationDao.getConversationById(conversationId) == null) {
+                val now = System.currentTimeMillis()
+                mentorConversationDao.insertConversation(
+                    MentorConversationEntity(
+                        id = conversationId,
+                        title = "WAIFU AI Session",
+                        createdAtTimestamp = now,
+                        updatedAtTimestamp = now
+                    )
+                )
+            } else {
+                val conv = mentorConversationDao.getConversationById(conversationId)
+                if (conv != null) {
+                    mentorConversationDao.updateTitle(
+                        id = conversationId,
+                        title = conv.title,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                }
+            }
+            mentorMessageDao.insertMessage(
+                MentorMessageEntity(
+                    conversationId = conversationId,
+                    isFromUser = isFromUser,
+                    text = text,
+                    hasImage = hasImage,
+                    isError = isError
+                )
             )
-        )
+        }
     }
+
+    suspend fun getMessagesForConversation(conversationId: Long): List<MentorMessageEntity> =
+        mentorMessageDao.getMessagesForConversation(conversationId)
 
     suspend fun getAllMentorMessages(): List<MentorMessageEntity> =
         mentorMessageDao.getAllMessages()
 
+    suspend fun clearConversationMessages(conversationId: Long) {
+        db.withTransaction {
+            mentorMessageDao.clearConversationMessages(conversationId)
+            mentorConversationDao.updateSummary(conversationId, "", 0, System.currentTimeMillis())
+        }
+    }
+
     suspend fun clearMentorMessages() {
-        mentorMessageDao.clearAllMessages()
+        db.withTransaction {
+            mentorMessageDao.clearAllMessages()
+            mentorConversationDao.deleteAllConversations()
+        }
+    }
+
+    suspend fun getAllMentorMemories(): List<MentorMemoryEntity> =
+        mentorMemoryDao.getAllMemories()
+
+    suspend fun upsertMentorMemory(
+        category: MemoryCategory,
+        memoryKey: String,
+        content: String,
+        importance: Int = 3,
+        sourceConversationId: Long? = null
+    ): Long {
+        val normalizedKey = memoryKey.trim().lowercase()
+            .replace(Regex("[^a-z0-9_\\-]"), "_")
+            .trim('_')
+            .take(80)
+            .ifBlank { "note_${System.currentTimeMillis()}" }
+        val cleanContent = content.trim().take(240)
+        if (cleanContent.isEmpty()) return -1L
+        val cleanImportance = importance.coerceIn(1, 5)
+        val now = System.currentTimeMillis()
+        val existing = mentorMemoryDao.findByKey(normalizedKey)
+        val entity = if (existing != null) {
+            existing.copy(
+                category = category.name,
+                content = cleanContent,
+                importance = maxOf(existing.importance, cleanImportance),
+                sourceConversationId = sourceConversationId ?: existing.sourceConversationId,
+                updatedAtTimestamp = now
+            )
+        } else {
+            MentorMemoryEntity(
+                category = category.name,
+                memoryKey = normalizedKey,
+                content = cleanContent,
+                importance = cleanImportance,
+                sourceConversationId = sourceConversationId,
+                createdAtTimestamp = now,
+                updatedAtTimestamp = now
+            )
+        }
+        return mentorMemoryDao.upsertMemory(entity)
+    }
+
+    suspend fun deleteMentorMemory(id: Long) {
+        mentorMemoryDao.deleteById(id)
     }
 
     suspend fun ensureInitialized(todayEpochDay: Long = DateUtils.todayEpochDay()) {
@@ -429,7 +640,6 @@ class StudyRepository(private val db: AppDatabase) {
                 adjustDailyLogCounts(epochDay = targetDay, chaptersDelta = -1)
             }
 
-            // Sync matching routine block days & spaced/weekly revisions
             val subjectsById = subjectDao.getAllSubjects().associateBy { it.id }
             val subjectName = subjectsById[chapter.subjectId]?.name ?: return@withTransaction
             val matchingBlock = Master154Routine.MASTER_CHAPTERS.firstOrNull { block ->
@@ -472,7 +682,6 @@ class StudyRepository(private val db: AppDatabase) {
                     )
                 }
             } else if (completed) {
-                // Chapter is only in Syllabus (e.g., Bangla/English/ICT or custom subject): still auto-schedule!
                 maybeScheduleRevisionInternal(
                     chapterKey = "syllabus_${chapter.id}",
                     chapterTitle = chapter.title,
@@ -585,7 +794,6 @@ class StudyRepository(private val db: AppDatabase) {
         val states = routineDayDao.getAllRoutineDays().associateBy { it.dayIndex }
         val blockComplete = blockDays.isNotEmpty() && blockDays.all { d -> states[d.dayIndex]?.isCompleted == true }
 
-        // Sync matching syllabus chapter
         val subjectsById = subjectDao.getAllSubjects().associateBy { it.id }
         val matchingChapter = chapterDao.getAllChapters().firstOrNull { ch ->
             val subName = subjectsById[ch.subjectId]?.name ?: return@firstOrNull false
@@ -786,7 +994,6 @@ class StudyRepository(private val db: AppDatabase) {
         }
     }
 
-    // Extra Daily Missions
     suspend fun addExtraMission(dayIndex: Int, title: String): OperationResult<Long> {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return OperationResult.Error("Mission text cannot be empty.")
@@ -805,7 +1012,6 @@ class StudyRepository(private val db: AppDatabase) {
         extraMissionDao.deleteById(id)
     }
 
-    // Weekly / Spaced Revision Scheduler
     suspend fun addRevisionPlanForDay(
         dayIndex: Int,
         todayEpochDay: Long = DateUtils.todayEpochDay(),
@@ -887,7 +1093,6 @@ class StudyRepository(private val db: AppDatabase) {
         revisionTaskDao.deleteById(id)
     }
 
-    // Exam & Marks Tracker
     suspend fun addExamResult(
         examName: String,
         subject: String,
@@ -922,7 +1127,6 @@ class StudyRepository(private val db: AppDatabase) {
     suspend fun exportDailyStudyReportCsv(): String =
         BackupManager.exportDailyStudyReportCsv(dailyStudyLogDao.getAllLogs())
 
-    // Weak Topic Notebook
     suspend fun addWeakTopic(
         subject: String,
         topicTitle: String,
@@ -1021,7 +1225,7 @@ class StudyRepository(private val db: AppDatabase) {
         missionDao.deleteMission(mission)
     }
 
-    suspend fun exportBackupJson(): String {
+    suspend fun collectLocalSnapshot(): LocalStudySnapshot {
         val settings = settingsDao.getSettings()
         val subjects = subjectDao.getAllSubjects()
         val allChapters = chapterDao.getAllChapters().groupBy { it.subjectId }
@@ -1037,8 +1241,11 @@ class StudyRepository(private val db: AppDatabase) {
         val videos = studyVideoDao.getAllStudyVideos()
         val episodes = playlistEpisodeDao.getAllEpisodes()
         val logs = dailyStudyLogDao.getAllLogs()
+        val conversations = mentorConversationDao.getAllConversations()
+        val messages = mentorMessageDao.getAllMessages()
+        val memories = mentorMemoryDao.getAllMemories()
 
-        return BackupManager.serializeToJson(
+        return LocalStudySnapshot(
             settings = settings,
             subjectsWithChapters = subjectsWithChapters,
             missionsWithChapters = missions,
@@ -1049,7 +1256,30 @@ class StudyRepository(private val db: AppDatabase) {
             weakTopics = weakTopics,
             studyVideos = videos,
             playlistEpisodes = episodes,
-            dailyStudyLogs = logs
+            dailyStudyLogs = logs,
+            mentorConversations = conversations,
+            mentorMessages = messages,
+            mentorMemories = memories
+        )
+    }
+
+    suspend fun exportBackupJson(): String {
+        val snapshot = collectLocalSnapshot()
+        return BackupManager.serializeToJson(
+            settings = snapshot.settings,
+            subjectsWithChapters = snapshot.subjectsWithChapters,
+            missionsWithChapters = snapshot.missionsWithChapters,
+            routineDays = snapshot.routineDays,
+            extraMissions = snapshot.extraMissions,
+            revisionTasks = snapshot.revisionTasks,
+            examResults = snapshot.examResults,
+            weakTopics = snapshot.weakTopics,
+            studyVideos = snapshot.studyVideos,
+            playlistEpisodes = snapshot.playlistEpisodes,
+            dailyStudyLogs = snapshot.dailyStudyLogs,
+            mentorConversations = snapshot.mentorConversations,
+            mentorMessages = snapshot.mentorMessages,
+            mentorMemories = snapshot.mentorMemories
         )
     }
 
@@ -1074,6 +1304,13 @@ class StudyRepository(private val db: AppDatabase) {
                 playlistEpisodeDao.deleteAllPlaylistEpisodes()
                 studyVideoDao.deleteAllStudyVideos()
                 dailyStudyLogDao.deleteAllLogs()
+                if (payload.mentorConversations.isNotEmpty() || payload.mentorMessages.isNotEmpty()) {
+                    mentorMessageDao.clearAllMessages()
+                    mentorConversationDao.deleteAllConversations()
+                }
+                if (payload.mentorMemories.isNotEmpty()) {
+                    mentorMemoryDao.deleteAllMemories()
+                }
 
                 val legacyToNewChapterId = mutableMapOf<Long, Long>()
 
@@ -1164,6 +1401,42 @@ class StudyRepository(private val db: AppDatabase) {
                     dailyStudyLogDao.upsertLogs(payload.dailyStudyLogs)
                 }
 
+                val convLegacyToNew = mutableMapOf<Long, Long>()
+                payload.mentorConversations.forEach { bc ->
+                    val newConvId = mentorConversationDao.insertConversation(
+                        MentorConversationEntity(
+                            title = bc.title,
+                            summary = bc.summary,
+                            messageCountAtSummary = bc.messageCountAtSummary,
+                            createdAtTimestamp = bc.createdAtTimestamp,
+                            updatedAtTimestamp = bc.updatedAtTimestamp
+                        )
+                    )
+                    convLegacyToNew[bc.legacyId] = newConvId
+                }
+
+                if (payload.mentorMessages.isNotEmpty()) {
+                    val defaultConvId = convLegacyToNew.values.firstOrNull()
+                        ?: mentorConversationDao.insertConversation(
+                            MentorConversationEntity(title = "WAIFU AI Session")
+                        )
+                    val restoredMessages = payload.mentorMessages.map { bm ->
+                        MentorMessageEntity(
+                            conversationId = convLegacyToNew[bm.conversationLegacyId] ?: defaultConvId,
+                            isFromUser = bm.isFromUser,
+                            text = bm.text,
+                            hasImage = bm.hasImage,
+                            isError = bm.isError,
+                            createdAtTimestamp = bm.createdAtTimestamp
+                        )
+                    }
+                    mentorMessageDao.insertMessages(restoredMessages)
+                }
+
+                if (payload.mentorMemories.isNotEmpty()) {
+                    mentorMemoryDao.upsertMemories(payload.mentorMemories.map { it.copy(id = 0L) })
+                }
+
                 settingsDao.upsertSettings(
                     ExamSettingsEntity(
                         id = 1,
@@ -1181,6 +1454,398 @@ class StudyRepository(private val db: AppDatabase) {
             OperationResult.Success(Unit)
         } catch (e: Exception) {
             OperationResult.Error("Restore failed: ${e.message ?: "Unexpected database error"}")
+        }
+    }
+
+    suspend fun mergeCloudSnapshot(cloud: CloudSnapshotBundle) {
+        if (!cloud.hasAnyCloudData) return
+        db.withTransaction {
+            // 1. Settings: apply cloud settings if local hasn't customized exam date or cloud has progress
+            val localSettings = settingsDao.getSettings()
+            cloud.settings?.let { cs ->
+                val merged = (localSettings ?: ExamSettingsEntity(hasInitializedDefaults = true)).copy(
+                    examTitle = cs.examTitle.ifBlank { localSettings?.examTitle ?: "HSC Science Exam" },
+                    examDateEpochDay = cs.examDateEpochDay ?: localSettings?.examDateEpochDay,
+                    routineStartEpochDay = if (cs.routineStartEpochDay > 0L) cs.routineStartEpochDay else (localSettings?.routineStartEpochDay ?: Master154Routine.DEFAULT_START_EPOCH_DAY),
+                    shiftDays = maxOf(cs.shiftDays, localSettings?.shiftDays ?: 0),
+                    selectedRoutineDayIndex = maxOf(cs.selectedRoutineDayIndex, localSettings?.selectedRoutineDayIndex ?: 0),
+                    weeklyTargetHours = cs.weeklyTargetHours.coerceIn(1, 80),
+                    hasInitializedDefaults = true
+                )
+                if (merged != localSettings) {
+                    settingsDao.upsertSettings(merged)
+                }
+            }
+
+            // 2. Subjects & Chapters
+            val subjectByNameLower = subjectDao.getAllSubjects()
+                .associateBy { it.name.trim().lowercase() }
+                .toMutableMap()
+            cloud.subjects.forEach { cs ->
+                val key = cs.name.trim().lowercase()
+                if (key.isNotEmpty() && !subjectByNameLower.containsKey(key)) {
+                    val newId = subjectDao.insertSubject(
+                        SubjectEntity(name = cs.name.trim(), colorKey = cs.colorKey, sortOrder = cs.sortOrder)
+                    )
+                    subjectByNameLower[key] = SubjectEntity(id = newId, name = cs.name.trim(), colorKey = cs.colorKey, sortOrder = cs.sortOrder)
+                }
+            }
+
+            val allChapters = chapterDao.getAllChapters()
+            val subjectNameById = subjectByNameLower.values.associate { it.id to it.name }
+            val chapterByKey = allChapters.mapNotNull { ch ->
+                val sName = subjectNameById[ch.subjectId] ?: return@mapNotNull null
+                CloudDocIds.chapterKey(sName, ch.paperNumber, ch.title) to ch
+            }.toMap().toMutableMap()
+
+            cloud.chapters.forEach { cc ->
+                val parentSubject = subjectByNameLower[cc.subjectName.trim().lowercase()] ?: return@forEach
+                val key = CloudDocIds.chapterKey(cc.subjectName, cc.paperNumber, cc.title)
+                val existing = chapterByKey[key]
+                if (existing == null) {
+                    val newChId = chapterDao.insertChapter(
+                        ChapterEntity(
+                            subjectId = parentSubject.id,
+                            paperNumber = cc.paperNumber,
+                            title = cc.title.trim(),
+                            sortOrder = cc.sortOrder,
+                            isCompleted = cc.completed,
+                            completedAtEpochDay = cc.completedAtEpochDay,
+                            completedAtTimestamp = cc.completedAtTimestamp
+                        )
+                    )
+                    chapterByKey[key] = ChapterEntity(
+                        id = newChId,
+                        subjectId = parentSubject.id,
+                        paperNumber = cc.paperNumber,
+                        title = cc.title.trim(),
+                        sortOrder = cc.sortOrder,
+                        isCompleted = cc.completed,
+                        completedAtEpochDay = cc.completedAtEpochDay,
+                        completedAtTimestamp = cc.completedAtTimestamp
+                    )
+                } else if (cc.completed && !existing.isCompleted) {
+                    chapterDao.setChapterCompletion(
+                        chapterId = existing.id,
+                        completed = true,
+                        completedEpochDay = cc.completedAtEpochDay,
+                        completedTimestamp = cc.completedAtTimestamp
+                    )
+                }
+            }
+
+            // 3. Missions
+            val existingMissionKeys = missionDao.getAllMissionsWithChapters()
+                .map { "${it.mission.title.trim().lowercase()}::${it.mission.createdAtTimestamp}" }
+                .toSet()
+            cloud.missions.forEach { cm ->
+                val mKey = "${cm.title.trim().lowercase()}::${cm.createdAtTimestamp}"
+                if (mKey !in existingMissionKeys) {
+                    val newMissionId = missionDao.insertMission(
+                        MissionEntity(
+                            title = cm.title.trim(),
+                            startEpochDay = cm.startEpochDay,
+                            endEpochDay = cm.endEpochDay,
+                            targetChapterCount = cm.targetChapterCount,
+                            dailyTargetCount = cm.dailyTargetCount,
+                            createdAtTimestamp = cm.createdAtTimestamp
+                        )
+                    )
+                    val refs = cm.chapterKeys.mapNotNull { chKey ->
+                        chapterByKey[chKey]?.id?.let { chId ->
+                            MissionChapterCrossRef(missionId = newMissionId, chapterId = chId)
+                        }
+                    }.distinct()
+                    if (refs.isNotEmpty()) {
+                        missionDao.insertMissionChapters(refs)
+                    }
+                }
+            }
+
+            // 4. Routine Days (monotonic progress merge)
+            val existingDays = routineDayDao.getAllRoutineDays().associateBy { it.dayIndex }
+            val daysToUpsert = cloud.routineDays.mapNotNull { cr ->
+                val local = existingDays[cr.dayIndex]
+                if (local == null) {
+                    RoutineDayStateEntity(
+                        dayIndex = cr.dayIndex,
+                        isCompleted = cr.completed,
+                        check0 = cr.check0,
+                        check1 = cr.check1,
+                        check2 = cr.check2,
+                        check3 = cr.check3,
+                        check4 = cr.check4,
+                        dailyNote = cr.dailyNote,
+                        studySeconds = cr.studySeconds,
+                        completedEpochDay = cr.completedEpochDay
+                    )
+                } else {
+                    val merged = local.copy(
+                        isCompleted = local.isCompleted || cr.completed,
+                        check0 = local.check0 || cr.check0,
+                        check1 = local.check1 || cr.check1,
+                        check2 = local.check2 || cr.check2,
+                        check3 = local.check3 || cr.check3,
+                        check4 = local.check4 || cr.check4,
+                        dailyNote = local.dailyNote.ifBlank { cr.dailyNote },
+                        studySeconds = maxOf(local.studySeconds, cr.studySeconds),
+                        completedEpochDay = local.completedEpochDay ?: cr.completedEpochDay
+                    )
+                    merged.takeIf { it != local }
+                }
+            }
+            if (daysToUpsert.isNotEmpty()) {
+                routineDayDao.upsertRoutineDays(daysToUpsert)
+            }
+
+            // 5. Extra Missions
+            val existingExtraKeys = extraMissionDao.getAllExtraMissions()
+                .map { "${it.dayIndex}::${it.title.trim().lowercase()}::${it.createdAtTimestamp}" }
+                .toSet()
+            val extraToAdd = cloud.extraMissions.filter {
+                "${it.dayIndex}::${it.title.trim().lowercase()}::${it.createdAtTimestamp}" !in existingExtraKeys
+            }.map {
+                ExtraMissionEntity(
+                    dayIndex = it.dayIndex,
+                    title = it.title,
+                    isDone = it.done,
+                    createdAtTimestamp = it.createdAtTimestamp
+                )
+            }
+            if (extraToAdd.isNotEmpty()) {
+                extraMissionDao.insertExtraMissions(extraToAdd)
+            }
+
+            // 6. Revision Tasks
+            val existingRevKeys = revisionTaskDao.getAllRevisionTasks()
+                .map { "${it.chapterId}::${it.intervalDays}::${it.cycleNumber}::${it.sourceType}" }
+                .toSet()
+            val revToAdd = cloud.revisionTasks.filter {
+                "${it.chapterId}::${it.intervalDays}::${it.cycleNumber}::${it.sourceType}" !in existingRevKeys
+            }.map {
+                RevisionTaskEntity(
+                    chapterId = it.chapterId,
+                    chapterTitle = it.chapterTitle,
+                    subjectLabel = it.subjectLabel,
+                    sourceDayIndex = it.sourceDayIndex,
+                    intervalDays = it.intervalDays,
+                    dueEpochDay = it.dueEpochDay,
+                    isDone = it.done,
+                    completedEpochDay = it.completedEpochDay,
+                    isManual = it.manual,
+                    cycleNumber = it.cycleNumber,
+                    isAutoRepeat = it.autoRepeat,
+                    sourceType = it.sourceType
+                )
+            }
+            if (revToAdd.isNotEmpty()) {
+                revisionTaskDao.insertRevisionTasks(revToAdd)
+            }
+
+            // 7. Exam Results
+            val existingExamKeys = examResultDao.getAllExamResults()
+                .map { "${it.examName.trim().lowercase()}::${it.subject.trim().lowercase()}::${it.createdAtTimestamp}" }
+                .toSet()
+            val examsToAdd = cloud.examResults.filter {
+                "${it.examName.trim().lowercase()}::${it.subject.trim().lowercase()}::${it.createdAtTimestamp}" !in existingExamKeys
+            }.map {
+                ExamResultEntity(
+                    examName = it.examName,
+                    subject = it.subject,
+                    examDateEpochDay = it.examDateEpochDay,
+                    obtainedMarks = it.obtainedMarks,
+                    totalMarks = it.totalMarks,
+                    createdAtTimestamp = it.createdAtTimestamp
+                )
+            }
+            if (examsToAdd.isNotEmpty()) {
+                examResultDao.insertExamResults(examsToAdd)
+            }
+
+            // 8. Weak Topics
+            val existingWeakKeys = weakTopicDao.getAllWeakTopics()
+                .map { "${it.subject.trim().lowercase()}::${it.topicTitle.trim().lowercase()}::${it.createdEpochDay}" }
+                .toSet()
+            val weakToAdd = cloud.weakTopics.filter {
+                "${it.subject.trim().lowercase()}::${it.topicTitle.trim().lowercase()}::${it.createdEpochDay}" !in existingWeakKeys
+            }.map {
+                WeakTopicEntity(
+                    subject = it.subject,
+                    topicTitle = it.topicTitle,
+                    problemNote = it.problemNote,
+                    isResolved = it.resolved,
+                    createdEpochDay = it.createdEpochDay
+                )
+            }
+            if (weakToAdd.isNotEmpty()) {
+                weakTopicDao.insertWeakTopics(weakToAdd)
+            }
+
+            // 9. Study Videos & Playlist Episodes
+            val videosByUrl = studyVideoDao.getAllStudyVideos()
+                .associateBy { it.originalUrl.trim() }
+                .toMutableMap()
+            cloud.studyVideos.forEach { cv ->
+                val url = cv.originalUrl.trim()
+                if (url.isNotEmpty() && !videosByUrl.containsKey(url)) {
+                    val newId = studyVideoDao.insertStudyVideo(
+                        StudyVideoEntity(
+                            title = cv.title,
+                            originalUrl = url,
+                            videoId = cv.videoId,
+                            playlistId = cv.playlistId,
+                            subjectLabel = cv.subjectLabel,
+                            isPlaylist = cv.playlist,
+                            isWatched = cv.watched,
+                            preferInAppEmbed = null,
+                            createdAtTimestamp = cv.createdAtTimestamp,
+                            lastWatchedVideoId = cv.lastWatchedVideoId
+                        )
+                    )
+                    videosByUrl[url] = StudyVideoEntity(
+                        id = newId,
+                        title = cv.title,
+                        originalUrl = url,
+                        videoId = cv.videoId,
+                        playlistId = cv.playlistId,
+                        subjectLabel = cv.subjectLabel,
+                        isPlaylist = cv.playlist,
+                        isWatched = cv.watched,
+                        createdAtTimestamp = cv.createdAtTimestamp,
+                        lastWatchedVideoId = cv.lastWatchedVideoId
+                    )
+                }
+            }
+
+            val existingEpisodeKeys = playlistEpisodeDao.getAllEpisodes()
+                .map { "${it.studyVideoId}::${it.episodeIndex}" }
+                .toSet()
+            val epsToAdd = cloud.playlistEpisodes.mapNotNull { ce ->
+                val parent = videosByUrl[ce.courseOriginalUrl.trim()] ?: return@mapNotNull null
+                val key = "${parent.id}::${ce.episodeIndex}"
+                if (key in existingEpisodeKeys) return@mapNotNull null
+                PlaylistEpisodeEntity(
+                    studyVideoId = parent.id,
+                    videoId = ce.videoId,
+                    episodeIndex = ce.episodeIndex,
+                    title = ce.title,
+                    durationText = ce.durationText,
+                    isWatched = ce.watched
+                )
+            }
+            if (epsToAdd.isNotEmpty()) {
+                playlistEpisodeDao.insertEpisodes(epsToAdd)
+            }
+
+            // 10. Daily Study Logs (max per day)
+            val existingLogs = dailyStudyLogDao.getAllLogs().associateBy { it.epochDay }
+            val logsToUpsert = cloud.dailyLogs.mapNotNull { cl ->
+                val local = existingLogs[cl.epochDay]
+                if (local == null) {
+                    DailyStudyLogEntity(
+                        epochDay = cl.epochDay,
+                        pomodoroSeconds = cl.pomodoroSeconds,
+                        onlineStudySeconds = cl.onlineStudySeconds,
+                        chaptersCompleted = cl.chaptersCompleted,
+                        revisionsCompleted = cl.revisionsCompleted,
+                        routineDaysCompleted = cl.routineDaysCompleted
+                    )
+                } else {
+                    val merged = local.copy(
+                        pomodoroSeconds = maxOf(local.pomodoroSeconds, cl.pomodoroSeconds),
+                        onlineStudySeconds = maxOf(local.onlineStudySeconds, cl.onlineStudySeconds),
+                        chaptersCompleted = maxOf(local.chaptersCompleted, cl.chaptersCompleted),
+                        revisionsCompleted = maxOf(local.revisionsCompleted, cl.revisionsCompleted),
+                        routineDaysCompleted = maxOf(local.routineDaysCompleted, cl.routineDaysCompleted)
+                    )
+                    merged.takeIf { it != local }
+                }
+            }
+            if (logsToUpsert.isNotEmpty()) {
+                dailyStudyLogDao.upsertLogs(logsToUpsert)
+            }
+
+            // 11. Mentor Conversations & Messages
+            val localConvs = mentorConversationDao.getAllConversations()
+            val convKeyToLocal = localConvs
+                .associateBy { CloudDocIds.mentorConversationKey(it) }
+                .toMutableMap()
+            val convFallbackToLocal = localConvs
+                .associateBy { "${it.createdAtTimestamp}::${it.title.trim().lowercase()}" }
+                .toMutableMap()
+            val convKeyToLocalId = localConvs
+                .associate { CloudDocIds.mentorConversationKey(it) to it.id }
+                .toMutableMap()
+            cloud.mentorConversations.forEach { cc ->
+                val cloudKey = "conv_${cc.createdAtTimestamp}_${cc.localConversationId}"
+                val fallbackKey = "${cc.createdAtTimestamp}::${cc.title.trim().lowercase()}"
+                val matchedLocal = convKeyToLocal[cloudKey] ?: convFallbackToLocal[fallbackKey]
+                if (matchedLocal == null) {
+                    val insertedId = mentorConversationDao.insertConversation(
+                        MentorConversationEntity(
+                            title = cc.title,
+                            summary = cc.summary,
+                            messageCountAtSummary = cc.messageCountAtSummary,
+                            createdAtTimestamp = cc.createdAtTimestamp,
+                            updatedAtTimestamp = cc.updatedAtTimestamp
+                        )
+                    )
+                    convKeyToLocalId[cloudKey] = insertedId
+                } else {
+                    convKeyToLocalId[cloudKey] = matchedLocal.id
+                    if (cc.messageCountAtSummary > matchedLocal.messageCountAtSummary ||
+                        (matchedLocal.summary.isBlank() && cc.summary.isNotBlank())
+                    ) {
+                        mentorConversationDao.updateSummary(
+                            id = matchedLocal.id,
+                            summary = cc.summary.ifBlank { matchedLocal.summary },
+                            messageCount = maxOf(matchedLocal.messageCountAtSummary, cc.messageCountAtSummary),
+                            updatedAt = maxOf(matchedLocal.updatedAtTimestamp, cc.updatedAtTimestamp)
+                        )
+                    }
+                }
+            }
+
+            val existingMsgs = mentorMessageDao.getAllMessages()
+                .map { "${it.conversationId}::${it.createdAtTimestamp}::${it.isFromUser}::${it.text.hashCode()}" }
+                .toSet()
+            val fallbackConvId = convKeyToLocalId.values.firstOrNull()
+            val msgsToAdd = cloud.mentorMessages.mapNotNull { cm ->
+                val targetConvId = convKeyToLocalId[cm.conversationKey] ?: fallbackConvId ?: return@mapNotNull null
+                val mKey = "$targetConvId::${cm.createdAtTimestamp}::${cm.fromUser}::${cm.text.hashCode()}"
+                if (mKey in existingMsgs) return@mapNotNull null
+                MentorMessageEntity(
+                    conversationId = targetConvId,
+                    isFromUser = cm.fromUser,
+                    text = cm.text,
+                    hasImage = cm.hasImage,
+                    isError = cm.error,
+                    createdAtTimestamp = cm.createdAtTimestamp
+                )
+            }
+            if (msgsToAdd.isNotEmpty()) {
+                mentorMessageDao.insertMessages(msgsToAdd)
+            }
+
+            // 12. Mentor Memories (last-write-wins per memoryKey)
+            val existingMems = mentorMemoryDao.getAllMemories().associateBy { it.memoryKey }
+            cloud.mentorMemories.forEach { cm ->
+                val localMem = existingMems[cm.memoryKey]
+                if (localMem == null || cm.updatedAtTimestamp > localMem.updatedAtTimestamp) {
+                    mentorMemoryDao.upsertMemory(
+                        MentorMemoryEntity(
+                            id = localMem?.id ?: 0L,
+                            category = MemoryCategory.fromRaw(cm.category).name,
+                            memoryKey = cm.memoryKey,
+                            content = cm.content,
+                            importance = cm.importance.coerceIn(1, 5),
+                            sourceConversationId = localMem?.sourceConversationId,
+                            createdAtTimestamp = cm.createdAtTimestamp,
+                            updatedAtTimestamp = cm.updatedAtTimestamp
+                        )
+                    )
+                }
+            }
         }
     }
 }

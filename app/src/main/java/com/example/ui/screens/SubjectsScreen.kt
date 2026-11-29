@@ -59,8 +59,10 @@ import com.example.ui.components.SmoothProgressBar
 import com.example.ui.components.SubjectEditorDialog
 import com.example.ui.components.SubjectProgressCard
 import com.example.ui.components.formatPercent
+import com.example.ui.theme.AcademyColors
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.SubjectAccents
+import com.example.ui.theme.tabularMono
 
 private enum class ChapterStatusFilter { ALL, PENDING, COMPLETED }
 
@@ -174,9 +176,11 @@ private fun SubjectListView(
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
+                    val totalDone = subjectSummaries.sumOf { it.completedChapters }
+                    val totalAll = subjectSummaries.sumOf { it.totalChapters }
                     Text(
-                        text = "Tap a subject to manage 1st & 2nd Paper chapters",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "${subjectSummaries.size} subjects · $totalDone/$totalAll chapters done",
+                        style = MaterialTheme.typography.bodySmall.tabularMono(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -359,7 +363,7 @@ private fun SubjectDetailView(
                     )
                     Text(
                         text = "${summary.completedChapters}/${summary.totalChapters} chapters · ${formatPercent(summary.percentage)}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.tabularMono(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -389,7 +393,7 @@ private fun SubjectDetailView(
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -402,7 +406,7 @@ private fun SubjectDetailView(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "1st Paper · ${summary.paper1.completed}/${summary.paper1.total}",
-                                style = MaterialTheme.typography.labelMedium
+                                style = MaterialTheme.typography.labelMedium.tabularMono()
                             )
                             SmoothProgressBar(
                                 progress = summary.paper1.percentage / 100f,
@@ -411,14 +415,14 @@ private fun SubjectDetailView(
                             )
                             Text(
                                 text = formatPercent(summary.paper1.percentage),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.tabularMono(),
                                 color = accent
                             )
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "2nd Paper · ${summary.paper2.completed}/${summary.paper2.total}",
-                                style = MaterialTheme.typography.labelMedium
+                                style = MaterialTheme.typography.labelMedium.tabularMono()
                             )
                             SmoothProgressBar(
                                 progress = summary.paper2.percentage / 100f,
@@ -427,7 +431,7 @@ private fun SubjectDetailView(
                             )
                             Text(
                                 text = formatPercent(summary.paper2.percentage),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.tabularMono(),
                                 color = accent
                             )
                         }
@@ -586,11 +590,12 @@ private fun PaperSectionHeader(
         )
         Surface(
             color = accentColor.copy(alpha = 0.14f),
-            shape = RoundedCornerShape(6.dp)
+            shape = RoundedCornerShape(6.dp),
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f))
         ) {
             Text(
                 text = "$completed/$total · ${formatPercent(percentage)}",
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.tabularMono(),
                 color = accentColor,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
             )

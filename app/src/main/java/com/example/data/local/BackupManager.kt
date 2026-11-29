@@ -43,6 +43,24 @@ data class BackupPlaylistEpisode(
     val isWatched: Boolean
 )
 
+data class BackupMentorConversation(
+    val legacyId: Long,
+    val title: String,
+    val summary: String,
+    val messageCountAtSummary: Int,
+    val createdAtTimestamp: Long,
+    val updatedAtTimestamp: Long
+)
+
+data class BackupMentorMessage(
+    val conversationLegacyId: Long,
+    val isFromUser: Boolean,
+    val text: String,
+    val hasImage: Boolean,
+    val isError: Boolean,
+    val createdAtTimestamp: Long
+)
+
 data class BackupPayload(
     val schemaVersion: Int,
     val exportedAtTimestamp: Long,
@@ -61,13 +79,16 @@ data class BackupPayload(
     val weakTopics: List<WeakTopicEntity> = emptyList(),
     val studyVideos: List<StudyVideoEntity> = emptyList(),
     val playlistEpisodes: List<BackupPlaylistEpisode> = emptyList(),
-    val dailyStudyLogs: List<DailyStudyLogEntity> = emptyList()
+    val dailyStudyLogs: List<DailyStudyLogEntity> = emptyList(),
+    val mentorConversations: List<BackupMentorConversation> = emptyList(),
+    val mentorMessages: List<BackupMentorMessage> = emptyList(),
+    val mentorMemories: List<MentorMemoryEntity> = emptyList()
 ) {
     val totalChaptersCount: Int get() = subjects.sumOf { it.chapters.size }
 }
 
 object BackupManager {
-    private const val CURRENT_SCHEMA_VERSION = 4
+    private const val CURRENT_SCHEMA_VERSION = 5
 
     fun serializeToJson(
         settings: ExamSettingsEntity?,
@@ -80,7 +101,10 @@ object BackupManager {
         weakTopics: List<WeakTopicEntity> = emptyList(),
         studyVideos: List<StudyVideoEntity> = emptyList(),
         playlistEpisodes: List<PlaylistEpisodeEntity> = emptyList(),
-        dailyStudyLogs: List<DailyStudyLogEntity> = emptyList()
+        dailyStudyLogs: List<DailyStudyLogEntity> = emptyList(),
+        mentorConversations: List<MentorConversationEntity> = emptyList(),
+        mentorMessages: List<MentorMessageEntity> = emptyList(),
+        mentorMemories: List<MentorMemoryEntity> = emptyList()
     ): String {
         val root = JSONObject()
         root.put("schemaVersion", CURRENT_SCHEMA_VERSION)
@@ -258,11 +282,6 @@ object BackupManager {
                     put("subjectLabel", sv.subjectLabel)
                     put("isPlaylist", sv.isPlaylist)
                     put("isWatched", sv.isWatched)
-                    if (sv.preferInAppEmbed != null) {
-                        put("preferInAppEmbed", sv.preferInAppEmbed)
-                    } else {
-                        put("preferInAppEmbed", JSONObject.NULL)
-                    }
                     put("createdAtTimestamp", sv.createdAtTimestamp)
                     put("lastWatchedVideoId", sv.lastWatchedVideoId ?: JSONObject.NULL)
                 }
@@ -300,6 +319,52 @@ object BackupManager {
             )
         }
         root.put("dailyStudyLogs", logsArr)
+
+        val convArr = JSONArray()
+        mentorConversations.forEach { conv ->
+            convArr.put(
+                JSONObject().apply {
+                    put("id", conv.id)
+                    put("title", conv.title)
+                    put("summary", conv.summary)
+                    put("messageCountAtSummary", conv.messageCountAtSummary)
+                    put("createdAtTimestamp", conv.createdAtTimestamp)
+                    put("updatedAtTimestamp", conv.updatedAtTimestamp)
+                }
+            )
+        }
+        root.put("mentorConversations", convArr)
+
+        val msgArr = JSONArray()
+        mentorMessages.forEach { msg ->
+            msgArr.put(
+                JSONObject().apply {
+                    put("conversationId", msg.conversationId)
+                    put("isFromUser", msg.isFromUser)
+                    put("text", msg.text)
+                    put("hasImage", msg.hasImage)
+                    put("isError", msg.isError)
+                    put("createdAtTimestamp", msg.createdAtTimestamp)
+                }
+            )
+        }
+        root.put("mentorMessages", msgArr)
+
+        val memArr = JSONArray()
+        mentorMemories.forEach { mem ->
+            memArr.put(
+                JSONObject().apply {
+                    put("category", mem.category)
+                    put("memoryKey", mem.memoryKey)
+                    put("content", mem.content)
+                    put("importance", mem.importance)
+                    put("sourceConversationId", mem.sourceConversationId ?: JSONObject.NULL)
+                    put("createdAtTimestamp", mem.createdAtTimestamp)
+                    put("updatedAtTimestamp", mem.updatedAtTimestamp)
+                }
+            )
+        }
+        root.put("mentorMemories", memArr)
 
         return root.toString(2)
     }
@@ -545,7 +610,6 @@ object BackupManager {
             val rawUrl = o.optString("originalUrl").trim()
             val parsed = YouTubeUrlParser.parse(rawUrl)
             if (vTitle.isNotEmpty() && parsed != null) {
-                val prefEmbed = if (!o.isNull("preferInAppEmbed")) o.optBoolean("preferInAppEmbed") else null
                 val lastWatched = if (!o.isNull("lastWatchedVideoId")) o.optString("lastWatchedVideoId").ifBlank { null } else null
                 studyVideos.add(
                     StudyVideoEntity(
@@ -556,7 +620,7 @@ object BackupManager {
                         subjectLabel = o.optString("subjectLabel", "Physics").ifBlank { "Physics" },
                         isPlaylist = parsed.isPlaylist,
                         isWatched = o.optBoolean("isWatched", false),
-                        preferInAppEmbed = prefEmbed,
+                        preferInAppEmbed = null,
                         createdAtTimestamp = o.optLong("createdAtTimestamp", System.currentTimeMillis()),
                         lastWatchedVideoId = lastWatched
                     )
@@ -603,6 +667,65 @@ object BackupManager {
             }
         }
 
+        val convArr = root.optJSONArray("mentorConversations") ?: JSONArray()
+        val mentorConversations = mutableListOf<BackupMentorConversation>()
+        for (i in 0 until convArr.length()) {
+            val o = convArr.getJSONObject(i)
+            val legacyId = o.optLong("id", (i + 1).toLong())
+            val title = o.optString("title", "WAIFU AI Session").trim().ifBlank { "WAIFU AI Session" }
+            mentorConversations.add(
+                BackupMentorConversation(
+                    legacyId = legacyId,
+                    title = title,
+                    summary = o.optString("summary", ""),
+                    messageCountAtSummary = o.optInt("messageCountAtSummary", 0).coerceAtLeast(0),
+                    createdAtTimestamp = o.optLong("createdAtTimestamp", System.currentTimeMillis()),
+                    updatedAtTimestamp = o.optLong("updatedAtTimestamp", System.currentTimeMillis())
+                )
+            )
+        }
+
+        val msgArr = root.optJSONArray("mentorMessages") ?: JSONArray()
+        val mentorMessages = mutableListOf<BackupMentorMessage>()
+        for (i in 0 until msgArr.length()) {
+            val o = msgArr.getJSONObject(i)
+            val text = o.optString("text").trim()
+            if (text.isNotEmpty()) {
+                mentorMessages.add(
+                    BackupMentorMessage(
+                        conversationLegacyId = o.optLong("conversationId", 1L),
+                        isFromUser = o.optBoolean("isFromUser", true),
+                        text = text,
+                        hasImage = o.optBoolean("hasImage", false),
+                        isError = o.optBoolean("isError", false),
+                        createdAtTimestamp = o.optLong("createdAtTimestamp", System.currentTimeMillis())
+                    )
+                )
+            }
+        }
+
+        val memArr = root.optJSONArray("mentorMemories") ?: JSONArray()
+        val mentorMemories = mutableListOf<MentorMemoryEntity>()
+        val seenMemKeys = mutableSetOf<String>()
+        for (i in 0 until memArr.length()) {
+            val o = memArr.getJSONObject(i)
+            val key = o.optString("memoryKey").trim()
+            val content = o.optString("content").trim()
+            if (key.isNotEmpty() && content.isNotEmpty() && seenMemKeys.add(key)) {
+                mentorMemories.add(
+                    MentorMemoryEntity(
+                        category = MemoryCategory.fromRaw(o.optString("category")).name,
+                        memoryKey = key,
+                        content = content,
+                        importance = o.optInt("importance", 3).coerceIn(1, 5),
+                        sourceConversationId = if (!o.isNull("sourceConversationId")) o.optLong("sourceConversationId") else null,
+                        createdAtTimestamp = o.optLong("createdAtTimestamp", System.currentTimeMillis()),
+                        updatedAtTimestamp = o.optLong("updatedAtTimestamp", System.currentTimeMillis())
+                    )
+                )
+            }
+        }
+
         return BackupPayload(
             schemaVersion = schemaVersion,
             exportedAtTimestamp = root.optLong("exportedAtTimestamp", System.currentTimeMillis()),
@@ -621,7 +744,10 @@ object BackupManager {
             weakTopics = weakTopics,
             studyVideos = studyVideos,
             playlistEpisodes = playlistEpisodes,
-            dailyStudyLogs = dailyStudyLogs
+            dailyStudyLogs = dailyStudyLogs,
+            mentorConversations = mentorConversations,
+            mentorMessages = mentorMessages,
+            mentorMemories = mentorMemories
         )
     }
 

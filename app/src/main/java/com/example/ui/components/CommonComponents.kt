@@ -1,16 +1,25 @@
 package com.example.ui.components
 
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,19 +51,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.local.ChapterEntity
 import com.example.domain.DateUtils
 import com.example.domain.SubjectProgressSummary
+import com.example.ui.theme.AcademyColors
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.SubjectAccents
+import com.example.ui.theme.tabularMono
 import java.util.Locale
 
 fun formatPercent(value: Float): String {
@@ -67,18 +84,104 @@ fun formatPercent(value: Float): String {
 }
 
 @Composable
+fun HeroBannerScrimCard(
+    @DrawableRes imageRes: Int,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    borderColor: Color = AcademyColors.glassBorderColor(),
+    shape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.large,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val isDark = LocalIsDarkTheme.current
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = Color(0xFF101626),
+        border = BorderStroke(1.dp, borderColor),
+        tonalElevation = 2.dp
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            Image(
+                painter = painterResource(id = imageRes),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(AcademyColors.heroScrimBrush(isDark))
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .align(Alignment.TopCenter)
+                    .background(AcademyColors.horizontalAccentBrush(isDark))
+            )
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+fun WaifuAvatarFrame(
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    showOnlineDot: Boolean = false
+) {
+    val isDark = LocalIsDarkTheme.current
+    Box(modifier = modifier.size(size)) {
+        Image(
+            painter = painterResource(id = R.drawable.img_waifu_avatar),
+            contentDescription = "WAIFU AI Avatar",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .border(
+                    width = if (size >= 48.dp) 2.5.dp else 1.8.dp,
+                    brush = AcademyColors.waifuRingBrush(isDark),
+                    shape = CircleShape
+                )
+        )
+        if (showOnlineDot) {
+            Box(
+                modifier = Modifier
+                    .size((size.value * 0.28f).dp.coerceIn(8.dp, 14.dp))
+                    .align(Alignment.BottomEnd)
+                    .clip(CircleShape)
+                    .background(AcademyColors.onlineEmerald)
+                    .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
+            )
+        }
+    }
+}
+
+@Composable
 fun SmoothProgressBar(
     progress: Float,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
+    secondaryColor: Color = color.copy(alpha = 0.72f),
     trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     height: Dp = 8.dp
 ) {
     val safeTarget = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
     val animated by animateFloatAsState(
         targetValue = safeTarget,
-        animationSpec = tween(durationMillis = 240),
+        animationSpec = tween(durationMillis = 260),
         label = "progress_bar"
+    )
+    val fillBrush = Brush.horizontalGradient(
+        colors = listOf(color, secondaryColor)
     )
     Box(
         modifier = modifier
@@ -92,7 +195,7 @@ fun SmoothProgressBar(
                 .fillMaxWidth(animated)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(height / 2))
-                .background(color)
+                .background(fillBrush)
         )
     }
 }
@@ -112,44 +215,56 @@ fun StatTile(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(accentColor, accentColor.copy(alpha = 0.15f))
+                        )
+                    )
+            )
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (icon != null) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(16.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (icon != null) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = value,
+                    style = MaterialTheme.typography.headlineMedium.tabularMono(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold
                 )
-            }
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold
-            )
-            if (!subLabel.isNullOrBlank()) {
-                Text(
-                    text = subLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (!subLabel.isNullOrBlank()) {
+                    Text(
+                        text = subLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -163,6 +278,9 @@ fun SubjectProgressCard(
 ) {
     val isDark = LocalIsDarkTheme.current
     val accent = SubjectAccents.colorFor(summary.subject.colorKey, isDark)
+    val accentStripe = Brush.verticalGradient(
+        colors = listOf(accent, accent.copy(alpha = 0.45f))
+    )
 
     Surface(
         modifier = modifier
@@ -174,12 +292,16 @@ fun SubjectProgressCard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
             Box(
                 modifier = Modifier
                     .width(5.dp)
-                    .height(116.dp)
-                    .background(accent)
+                    .fillMaxHeight()
+                    .background(accentStripe)
             )
             Column(
                 modifier = Modifier
@@ -208,11 +330,12 @@ fun SubjectProgressCard(
                     }
                     Surface(
                         color = accent.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.3f))
                     ) {
                         Text(
                             text = formatPercent(summary.percentage),
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelLarge.tabularMono(),
                             color = accent,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
@@ -221,29 +344,48 @@ fun SubjectProgressCard(
 
                 SmoothProgressBar(
                     progress = summary.percentage / 100f,
-                    color = accent
+                    color = accent,
+                    secondaryColor = MaterialTheme.colorScheme.primary
                 )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "1st Paper: ${summary.paper1.completed}/${summary.paper1.total} (${formatPercent(summary.paper1.percentage)})",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Column(
                         modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "2nd Paper: ${summary.paper2.completed}/${summary.paper2.total} (${formatPercent(summary.paper2.percentage)})",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "1st Paper: ${summary.paper1.completed}/${summary.paper1.total} (${formatPercent(summary.paper1.percentage)})",
+                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        SmoothProgressBar(
+                            progress = summary.paper1.percentage / 100f,
+                            color = accent.copy(alpha = 0.85f),
+                            height = 4.dp
+                        )
+                    }
+                    Column(
                         modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "2nd Paper: ${summary.paper2.completed}/${summary.paper2.total} (${formatPercent(summary.paper2.percentage)})",
+                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        SmoothProgressBar(
+                            progress = summary.paper2.percentage / 100f,
+                            color = accent.copy(alpha = 0.65f),
+                            height = 4.dp
+                        )
+                    }
                 }
             }
         }
@@ -261,11 +403,23 @@ fun ChapterItemRow(
     onDelete: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val containerColor = if (chapter.isCompleted) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
+    val containerColor by animateColorAsState(
+        targetValue = if (chapter.isCompleted) {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        animationSpec = tween(durationMillis = 200),
+        label = "chapter_row_bg"
+    )
+    val checkScale by animateFloatAsState(
+        targetValue = if (chapter.isCompleted) 1.08f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "chapter_check_scale"
+    )
 
     Surface(
         modifier = modifier
@@ -277,7 +431,7 @@ fun ChapterItemRow(
         color = containerColor,
         border = BorderStroke(
             width = 1.dp,
-            color = if (chapter.isCompleted) accentColor.copy(alpha = 0.35f)
+            color = if (chapter.isCompleted) accentColor.copy(alpha = 0.4f)
             else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
@@ -291,6 +445,7 @@ fun ChapterItemRow(
                 onClick = { onToggle(!chapter.isCompleted) },
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
+                    .scale(checkScale)
                     .testTag("chapter_toggle_${chapter.id}")
             ) {
                 if (chapter.isCompleted) {
@@ -384,7 +539,7 @@ fun EmptyStateCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
@@ -397,26 +552,35 @@ fun EmptyStateCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(56.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                    .border(
+                        width = 1.5.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                        shape = CircleShape
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(26.dp)
                 )
             }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
             if (actionLabel != null && onAction != null) {
                 Spacer(modifier = Modifier.height(4.dp))

@@ -1,19 +1,23 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +68,8 @@ import com.example.ui.components.ExtraDailyMissionsCard
 import com.example.ui.components.MissionEditorDialog
 import com.example.ui.components.SmoothProgressBar
 import com.example.ui.components.formatPercent
+import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.tabularMono
 
 private enum class MissionFilterTab(val label: String) {
     ALL("All"),
@@ -102,11 +110,11 @@ fun MissionsScreen(
     var deletingMission by remember { mutableStateOf<MissionEntity?>(null) }
     val expandedMissionIds = remember { mutableStateMapOf<Long, Boolean>() }
 
-    if (openCreateDialogImmediately && !showCreateDialog) {
-        showCreateDialog = true
-        onConsumeCreateDialogFlag()
-    } else if (openCreateDialogImmediately) {
-        onConsumeCreateDialogFlag()
+    LaunchedEffect(openCreateDialogImmediately) {
+        if (openCreateDialogImmediately) {
+            showCreateDialog = true
+            onConsumeCreateDialogFlag()
+        }
     }
 
     val subjectNameById = remember(subjectsWithChapters) {
@@ -308,183 +316,202 @@ private fun MissionDetailCard(
             .testTag("mission_card_${summary.mission.id}"),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = summary.mission.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(progressColor, progressColor.copy(alpha = 0.35f))
                         )
-                        Surface(
-                            color = statusBg,
-                            shape = RoundedCornerShape(6.dp)
+                    )
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = statusLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = statusFg,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                text = summary.mission.title,
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Surface(
+                                color = statusBg,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = statusLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = statusFg,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "${DateUtils.formatShortDate(summary.mission.startEpochDay)} – ${DateUtils.formatShortDate(summary.mission.endEpochDay)} · ${summary.durationDays} days · Daily Target: ${summary.dailyTarget} ch/day",
+                            style = MaterialTheme.typography.bodySmall.tabularMono(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Row {
+                        IconButton(
+                            onClick = onEdit,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("edit_mission_${summary.mission.id}")
+                        ) {
+                            Icon(
+                                Icons.Outlined.Edit,
+                                contentDescription = "Edit mission",
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("delete_mission_${summary.mission.id}")
+                        ) {
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = "Delete mission",
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.error
                             )
                         }
                     }
-                    Spacer(Modifier.height(2.dp))
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "${DateUtils.formatShortDate(summary.mission.startEpochDay)} – ${DateUtils.formatShortDate(summary.mission.endEpochDay)} · ${summary.durationDays} days · Daily Target: ${summary.dailyTarget} ch/day",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "${summary.completedChapters}/${summary.totalChapters} completed · ${summary.remainingChapters} remaining",
+                        style = MaterialTheme.typography.bodyMedium.tabularMono(),
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = formatPercent(summary.percentage),
+                        style = MaterialTheme.typography.titleMedium.tabularMono(),
+                        fontWeight = FontWeight.Bold,
+                        color = progressColor
                     )
                 }
 
-                Row {
-                    IconButton(
-                        onClick = onEdit,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("edit_mission_${summary.mission.id}")
-                    ) {
-                        Icon(
-                            Icons.Outlined.Edit,
-                            contentDescription = "Edit mission",
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("delete_mission_${summary.mission.id}")
-                    ) {
-                        Icon(
-                            Icons.Outlined.Delete,
-                            contentDescription = "Delete mission",
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${summary.completedChapters}/${summary.totalChapters} completed · ${summary.remainingChapters} remaining",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = formatPercent(summary.percentage),
-                    style = MaterialTheme.typography.titleMedium,
+                SmoothProgressBar(
+                    progress = summary.percentage / 100f,
                     color = progressColor
                 )
-            }
 
-            SmoothProgressBar(
-                progress = summary.percentage / 100f,
-                color = progressColor
-            )
-
-            // Target Tracking Summary (Completed vs Missed Targets)
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                // Target Tracking Summary (Completed vs Missed Targets)
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column {
-                        Text(
-                            text = "Completed Targets",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "${summary.completedTargetDays} day(s) on target · Today ${summary.completedTodayCount}/${summary.dailyTarget}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "Missed Targets",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = if (summary.missedTargetChapters == 0 && summary.missedTargetDays == 0) {
-                                "0 missed"
-                            } else {
-                                "${summary.missedTargetChapters} ch · ${summary.missedTargetDays} day(s)"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (summary.missedTargetChapters > 0 || summary.missedTargetDays > 0) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            }
-                        )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = "Completed Targets",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "${summary.completedTargetDays} day(s) on target · Today ${summary.completedTodayCount}/${summary.dailyTarget}",
+                                style = MaterialTheme.typography.labelMedium.tabularMono(),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "Missed Targets",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = if (summary.missedTargetChapters == 0 && summary.missedTargetDays == 0) {
+                                    "0 missed"
+                                } else {
+                                    "${summary.missedTargetChapters} ch · ${summary.missedTargetDays} day(s)"
+                                },
+                                style = MaterialTheme.typography.labelMedium.tabularMono(),
+                                color = if (summary.missedTargetChapters > 0 || summary.missedTargetDays > 0) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                            )
+                        }
                     }
                 }
-            }
 
-            HorizontalDivider()
+                HorizontalDivider()
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Mission Tasks (${summary.chapters.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                TextButton(onClick = onToggleExpand) {
-                    Text(if (isExpanded) "Hide" else "Show")
-                    Spacer(Modifier.size(4.dp))
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Mission Tasks (${summary.chapters.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-            }
-
-            if (isExpanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    summary.chapters.forEach { chapter ->
-                        val subjectLabel = subjectNameById[chapter.subjectId] ?: "Subject"
-                        val paperLabel = if (chapter.paperNumber == 1) "1st Paper" else "2nd Paper"
-                        ChapterItemRow(
-                            chapter = chapter,
-                            accentColor = progressColor,
-                            subtitle = "$subjectLabel · $paperLabel",
-                            showEditActions = false,
-                            onToggle = { checked -> onToggleChapter(chapter, checked) }
+                    TextButton(onClick = onToggleExpand) {
+                        Text(if (isExpanded) "Hide" else "Show")
+                        Spacer(Modifier.size(4.dp))
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
                         )
+                    }
+                }
+
+                if (isExpanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        summary.chapters.forEach { chapter ->
+                            val subjectLabel = subjectNameById[chapter.subjectId] ?: "Subject"
+                            val paperLabel = if (chapter.paperNumber == 1) "1st Paper" else "2nd Paper"
+                            ChapterItemRow(
+                                chapter = chapter,
+                                accentColor = progressColor,
+                                subtitle = "$subjectLabel · $paperLabel",
+                                showEditActions = false,
+                                onToggle = { checked -> onToggleChapter(chapter, checked) }
+                            )
+                        }
                     }
                 }
             }

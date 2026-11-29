@@ -35,11 +35,11 @@ object Master154Routine {
     val DEFAULT_START_EPOCH_DAY: Long = DateUtils.toEpochDay(2026, 11, 28)
 
     val DAILY_CHECKLIST_ITEMS: List<String> = listOf(
-        "আজকের অধ্যায়ের থিওরি শেষ",
-        "বইয়ের উদাহরণ বুঝেছি",
-        "প্রয়োজনীয় অঙ্ক/CQ অনুশীলন করেছি",
-        "MCQ অনুশীলন করেছি",
-        "আজকের পড়া নিজে যাচাই করেছি"
+        "ক্লাস শেষ করা",
+        "থিওরি রিভিশন দেওয়া",
+        "ক খ মুখস্ত",
+        "বোর্ড CQ ও MCQ প্রাকটিস",
+        "লাস্ট রিভিশন"
     )
 
     val SUBJECT_FILTERS: List<RoutineFilterOption> = listOf(

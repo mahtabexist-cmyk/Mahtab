@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.ExtraMissionEntity
 import com.example.domain.DateUtils
 import com.example.domain.RoutineSummary
+import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.tabularMono
 
 private val EXTRA_MISSION_PRESETS = listOf(
     "+ বাংলা" to "বাংলা ১ম/২য় পত্র — ১টি গদ্য/পদ্য ও ব্যাকরণ প্র্যাকটিস",
@@ -71,7 +73,7 @@ fun ExtraDailyMissionsCard(
             .testTag("extra_daily_missions_card"),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -110,13 +112,15 @@ fun ExtraDailyMissionsCard(
                 }
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f))
                 ) {
                     Text(
                         text = "${DateUtils.toBnNum(doneCount)}/${DateUtils.toBnNum(list.size)}",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.tabularMono(),
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     )
                 }
             }

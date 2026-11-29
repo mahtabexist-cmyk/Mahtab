@@ -268,9 +268,48 @@ interface WeakTopicDao {
 }
 
 @Dao
+interface MentorConversationDao {
+    @Query("SELECT * FROM mentor_conversations ORDER BY updated_at_timestamp DESC, id DESC")
+    fun observeConversations(): Flow<List<MentorConversationEntity>>
+
+    @Query("SELECT * FROM mentor_conversations ORDER BY updated_at_timestamp DESC, id DESC")
+    suspend fun getAllConversations(): List<MentorConversationEntity>
+
+    @Query("SELECT * FROM mentor_conversations WHERE id = :id LIMIT 1")
+    suspend fun getConversationById(id: Long): MentorConversationEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertConversation(conversation: MentorConversationEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertConversations(conversations: List<MentorConversationEntity>)
+
+    @Update
+    suspend fun updateConversation(conversation: MentorConversationEntity)
+
+    @Query("UPDATE mentor_conversations SET title = :title, updated_at_timestamp = :updatedAt WHERE id = :id")
+    suspend fun updateTitle(id: Long, title: String, updatedAt: Long)
+
+    @Query("UPDATE mentor_conversations SET summary = :summary, message_count_at_summary = :messageCount, updated_at_timestamp = :updatedAt WHERE id = :id")
+    suspend fun updateSummary(id: Long, summary: String, messageCount: Int, updatedAt: Long)
+
+    @Query("DELETE FROM mentor_conversations WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM mentor_conversations")
+    suspend fun deleteAllConversations()
+}
+
+@Dao
 interface MentorMessageDao {
     @Query("SELECT * FROM mentor_messages ORDER BY created_at_timestamp ASC, id ASC")
     fun observeMessages(): Flow<List<MentorMessageEntity>>
+
+    @Query("SELECT * FROM mentor_messages WHERE conversation_id = :conversationId ORDER BY created_at_timestamp ASC, id ASC")
+    fun observeMessagesForConversation(conversationId: Long): Flow<List<MentorMessageEntity>>
+
+    @Query("SELECT * FROM mentor_messages WHERE conversation_id = :conversationId ORDER BY created_at_timestamp ASC, id ASC")
+    suspend fun getMessagesForConversation(conversationId: Long): List<MentorMessageEntity>
 
     @Query("SELECT * FROM mentor_messages ORDER BY created_at_timestamp ASC, id ASC")
     suspend fun getAllMessages(): List<MentorMessageEntity>
@@ -278,8 +317,38 @@ interface MentorMessageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMessage(message: MentorMessageEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMessages(messages: List<MentorMessageEntity>)
+
+    @Query("DELETE FROM mentor_messages WHERE conversation_id = :conversationId")
+    suspend fun clearConversationMessages(conversationId: Long)
+
     @Query("DELETE FROM mentor_messages")
     suspend fun clearAllMessages()
+}
+
+@Dao
+interface MentorMemoryDao {
+    @Query("SELECT * FROM mentor_memories ORDER BY importance DESC, updated_at_timestamp DESC, id DESC")
+    fun observeAllMemories(): Flow<List<MentorMemoryEntity>>
+
+    @Query("SELECT * FROM mentor_memories ORDER BY importance DESC, updated_at_timestamp DESC, id DESC")
+    suspend fun getAllMemories(): List<MentorMemoryEntity>
+
+    @Query("SELECT * FROM mentor_memories WHERE memory_key = :memoryKey LIMIT 1")
+    suspend fun findByKey(memoryKey: String): MentorMemoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMemory(memory: MentorMemoryEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMemories(memories: List<MentorMemoryEntity>)
+
+    @Query("DELETE FROM mentor_memories WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM mentor_memories")
+    suspend fun deleteAllMemories()
 }
 
 @Dao

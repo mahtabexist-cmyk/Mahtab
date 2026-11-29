@@ -13,18 +13,18 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.ThemeMode
 
 private val DarkColorScheme = darkColorScheme(
-    primary = TealPrimaryDark,
-    onPrimary = TealOnPrimaryDark,
-    primaryContainer = TealPrimaryContainerDark,
-    onPrimaryContainer = TealOnPrimaryContainerDark,
-    secondary = CobaltSecondaryDark,
-    onSecondary = CobaltOnSecondaryDark,
-    secondaryContainer = CobaltSecondaryContainerDark,
-    onSecondaryContainer = CobaltOnSecondaryContainerDark,
-    tertiary = AmberTertiaryDark,
-    onTertiary = AmberOnTertiaryDark,
-    tertiaryContainer = AmberTertiaryContainerDark,
-    onTertiaryContainer = AmberOnTertiaryContainerDark,
+    primary = AcademyCyanDark,
+    onPrimary = AcademyOnCyanDark,
+    primaryContainer = AcademyCyanContainerDark,
+    onPrimaryContainer = AcademyOnCyanContainerDark,
+    secondary = SakuraRoseDark,
+    onSecondary = SakuraOnRoseDark,
+    secondaryContainer = SakuraRoseContainerDark,
+    onSecondaryContainer = SakuraOnRoseContainerDark,
+    tertiary = LanternGoldDark,
+    onTertiary = LanternOnGoldDark,
+    tertiaryContainer = LanternGoldContainerDark,
+    onTertiaryContainer = LanternOnGoldContainerDark,
     error = ErrorDark,
     onError = OnErrorDark,
     errorContainer = ErrorContainerDark,
@@ -40,18 +40,18 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = TealPrimaryLight,
-    onPrimary = TealOnPrimaryLight,
-    primaryContainer = TealPrimaryContainerLight,
-    onPrimaryContainer = TealOnPrimaryContainerLight,
-    secondary = CobaltSecondaryLight,
-    onSecondary = CobaltOnSecondaryLight,
-    secondaryContainer = CobaltSecondaryContainerLight,
-    onSecondaryContainer = CobaltOnSecondaryContainerLight,
-    tertiary = AmberTertiaryLight,
-    onTertiary = AmberOnTertiaryLight,
-    tertiaryContainer = AmberTertiaryContainerLight,
-    onTertiaryContainer = AmberOnTertiaryContainerLight,
+    primary = AcademyCyanLight,
+    onPrimary = AcademyOnCyanLight,
+    primaryContainer = AcademyCyanContainerLight,
+    onPrimaryContainer = AcademyOnCyanContainerLight,
+    secondary = SakuraRoseLight,
+    onSecondary = SakuraOnRoseLight,
+    secondaryContainer = SakuraRoseContainerLight,
+    onSecondaryContainer = SakuraOnRoseContainerLight,
+    tertiary = LanternGoldLight,
+    onTertiary = LanternOnGoldLight,
+    tertiaryContainer = LanternGoldContainerLight,
+    onTertiaryContainer = LanternOnGoldContainerLight,
     error = ErrorLight,
     onError = OnErrorLight,
     errorContainer = ErrorContainerLight,
@@ -67,9 +67,9 @@ private val LightColorScheme = lightColorScheme(
 )
 
 private val AppShapes = Shapes(
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp)
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp)
 )
 
 val LocalIsDarkTheme = compositionLocalOf { false }

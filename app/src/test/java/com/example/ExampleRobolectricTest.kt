@@ -1,6 +1,9 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -10,16 +13,22 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.ai.AnasPirMentorService
+import com.example.ai.DirectGeminiErrorKind
+import com.example.ai.GeminiModelConfig
+import com.example.ai.MentorMemoryManager
 import com.example.data.local.AppDatabase
 import com.example.data.local.BackupManager
 import com.example.data.local.DailyStudyLogEntity
 import com.example.data.local.ExamSettingsEntity
+import com.example.data.local.MemoryCategory
+import com.example.data.local.MentorMessageEntity
 import com.example.data.local.RevisionScheduleMode
 import com.example.data.local.UserPreferences
 import com.example.data.repository.OperationResult
@@ -460,7 +469,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `v4 JSON backup restores routine, daily logs, extra missions, revisions, exam marks, weak topics, and study videos`() = runTest {
+    fun `v5 JSON backup restores routine, daily logs, extra missions, revisions, exam marks, weak topics, study videos, and memories`() = runTest {
         val today = DateUtils.toEpochDay(2026, 4, 15)
         repository.ensureInitialized(today)
 
@@ -478,18 +487,23 @@ class ExampleRobolectricTest {
         repository.addStudyVideo(
             title = "Vector Lecture 1",
             rawUrl = "https://youtu.be/dQw4w9WgXcQ",
-            subjectLabel = "Physics",
-            preferInAppEmbed = true
+            subjectLabel = "Physics"
+        )
+        repository.upsertMentorMemory(
+            category = MemoryCategory.GOAL,
+            memoryKey = "goal_buet",
+            content = "Target BUET CSE",
+            importance = 5
         )
 
-        val jsonV4 = repository.exportBackupJson()
+        val jsonV5 = repository.exportBackupJson()
         repository.resetRoutineAndLab(today)
         assertEquals(0, repository.extraMissions.first().size)
         assertEquals(0, repository.examResults.first().size)
         assertEquals(0, repository.dailyStudyLogs.first().size)
 
-        val payload = BackupManager.parseAndValidate(jsonV4)
-        assertEquals(4, payload.schemaVersion)
+        val payload = BackupManager.parseAndValidate(jsonV5)
+        assertEquals(5, payload.schemaVersion)
         val res = repository.restoreFromBackup(payload)
         assertTrue(res is OperationResult.Success)
 
@@ -504,14 +518,17 @@ class ExampleRobolectricTest {
         assertEquals(1, repository.weakTopics.first().size)
         assertEquals(1, repository.studyVideos.first().size)
         assertEquals("Vector Lecture 1", repository.studyVideos.first().first().title)
+        assertTrue(repository.getAllMentorMemories().any { it.memoryKey == "goal_buet" })
         val restoredLog = repository.dailyStudyLogs.first().first { it.epochDay == today }
         assertEquals(1800L, restoredLog.pomodoroSeconds)
         assertEquals(900L, restoredLog.onlineStudySeconds)
 
-        // Ensure v3 & v2 backup JSON still validate cleanly
-        val jsonV3Compat = jsonV4.replace(Regex("\"schemaVersion\"\\s*:\\s*4"), "\"schemaVersion\": 3")
+        // Ensure v4, v3 & v2 backup JSON still validate cleanly
+        val jsonV4Compat = jsonV5.replace(Regex("\"schemaVersion\"\\s*:\\s*5"), "\"schemaVersion\": 4")
+        assertEquals(4, BackupManager.parseAndValidate(jsonV4Compat).schemaVersion)
+        val jsonV3Compat = jsonV5.replace(Regex("\"schemaVersion\"\\s*:\\s*5"), "\"schemaVersion\": 3")
         assertEquals(3, BackupManager.parseAndValidate(jsonV3Compat).schemaVersion)
-        val jsonV2Compat = jsonV4.replace(Regex("\"schemaVersion\"\\s*:\\s*4"), "\"schemaVersion\": 2")
+        val jsonV2Compat = jsonV5.replace(Regex("\"schemaVersion\"\\s*:\\s*5"), "\"schemaVersion\": 2")
         assertEquals(2, BackupManager.parseAndValidate(jsonV2Compat).schemaVersion)
     }
 
@@ -570,8 +587,8 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `room migrates cleanly from v1 through v5 preserving existing data`() = runTest {
-        val migratedDbName = "migrated_v1_to_v5.db"
+    fun `room migrates cleanly from v1 through v6 preserving existing data`() = runTest {
+        val migratedDbName = "migrated_v1_to_v6.db"
         context.deleteDatabase(migratedDbName)
 
         // Create an authentic v1 schema database directly using SQLite
@@ -604,7 +621,8 @@ class ExampleRobolectricTest {
                 AppDatabase.MIGRATION_1_2,
                 AppDatabase.MIGRATION_2_3,
                 AppDatabase.MIGRATION_3_4,
-                AppDatabase.MIGRATION_4_5
+                AppDatabase.MIGRATION_4_5,
+                AppDatabase.MIGRATION_5_6
             )
             .allowMainThreadQueries()
             .build()
@@ -614,14 +632,23 @@ class ExampleRobolectricTest {
         assertEquals(21000L, settings.examDateEpochDay)
         assertEquals(14, settings.weeklyTargetHours)
 
-        migratedRepo.addMentorMessage(isFromUser = true, text = "Test prompt")
-        assertEquals(1, migratedRepo.getAllMentorMessages().size)
+        val conv = migratedRepo.getOrCreateActiveConversation(null)
+        migratedRepo.addMentorMessage(conversationId = conv.id, isFromUser = true, text = "Test prompt")
+        assertEquals(1, migratedRepo.getMessagesForConversation(conv.id).size)
+
+        migratedRepo.upsertMentorMemory(
+            category = MemoryCategory.WEAKNESS,
+            memoryKey = "weakness_physics",
+            content = "Struggles with Rotational Mechanics",
+            importance = 4,
+            sourceConversationId = conv.id
+        )
+        assertEquals(1, migratedRepo.getAllMentorMemories().size)
 
         val videoRes = migratedRepo.addStudyVideo(
             title = "Optics Class",
             rawUrl = "https://www.youtube.com/watch?v=abc123XYZ",
-            subjectLabel = "Physics",
-            preferInAppEmbed = null
+            subjectLabel = "Physics"
         )
         assertTrue(videoRes is OperationResult.Success)
         assertEquals(1, migratedRepo.studyVideos.first().size)
@@ -719,13 +746,12 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `youtube url parser normalizes videos, playlists, live streams, and rejects unsafe links`() {
+    fun `youtube url parser normalizes videos, playlists, live streams, builds unified theater player, and rejects unsafe links`() {
         val watch = YouTubeUrlParser.parse("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         assertNotNull(watch)
         assertFalse(watch!!.isPlaylist)
         assertEquals("dQw4w9WgXcQ", watch.videoId)
         assertTrue(watch.buildEmbedUrl().contains("youtube-nocookie.com/embed/dQw4w9WgXcQ"))
-        assertTrue(watch.buildEmbedHtml().contains("strict-origin-when-cross-origin"))
 
         val shortUrl = YouTubeUrlParser.parse("youtu.be/abc123XYZ")
         assertNotNull(shortUrl)
@@ -735,17 +761,14 @@ class ExampleRobolectricTest {
         assertNotNull(playlist)
         assertTrue(playlist!!.isPlaylist)
         assertEquals("PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf", playlist.playlistId)
-        assertEquals(
-            "https://m.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf",
-            playlist.buildCustomTabsUrl()
-        )
         assertTrue(playlist.buildEmbedUrl().contains("youtube.com/embed/videoseries?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf"))
+        assertTrue(playlist.buildTheaterPlayerHtml().contains("listType: 'playlist'"))
 
         // Share sheet text containing extra words + tracking params
         val sharedText = YouTubeUrlParser.parse("Watch HSC Physics Vector Class https://youtu.be/dQw4w9WgXcQ?si=share123 now!")
         assertNotNull(sharedText)
         assertEquals("dQw4w9WgXcQ", sharedText!!.videoId)
-        assertEquals("https://m.youtube.com/watch?v=dQw4w9WgXcQ", sharedText.buildCleanWatchUrl())
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", sharedText.normalizedUrl)
 
         val liveWithPlaylist = YouTubeUrlParser.parse("https://m.youtube.com/live/live987654?list=PL1234567890")
         assertNotNull(liveWithPlaylist)
@@ -753,18 +776,14 @@ class ExampleRobolectricTest {
         assertEquals("live987654", liveWithPlaylist.videoId)
         assertEquals("PL1234567890", liveWithPlaylist.playlistId)
 
-        // Verify Theater HTML uses valid app origin (avoids WebView Error 152/153)
+        // Verify unified YT.Player supports seamless episode switching without origin mismatch or listType conflicts
         val theaterHtml = liveWithPlaylist.buildTheaterPlayerHtml(episodeVideoId = "live987654", initialSpeed = 1.5f)
-        assertTrue(theaterHtml.contains("origin: 'https://hscmission.app'"))
-        assertFalse(theaterHtml.contains("origin: 'https://www.youtube.com'"))
-
-        // Verify Direct Watch fallback JS isolates #player-container-id and hooks controls cleanly
-        val directJs = liveWithPlaylist.buildDirectWatchFocusScript(initialSpeed = 1.25f)
-        assertTrue(directJs.contains("#player-container-id"))
-        assertTrue(directJs.contains("window.hscPlay"))
-        assertTrue(directJs.contains("window.hscSeekDelta"))
-        assertTrue(directJs.contains("window.HscPlayerBridge.onPlayerReady"))
-        assertFalse(directJs.contains("createMediaElementSource"))
+        assertTrue(theaterHtml.contains("window.hscLoadVideo"))
+        assertTrue(theaterHtml.contains("window.hscPlay"))
+        assertTrue(theaterHtml.contains("window.hscSeekDelta"))
+        assertTrue(theaterHtml.contains("window.HscPlayerBridge.onPlayerReady"))
+        assertFalse(theaterHtml.contains("origin:"))
+        assertFalse(theaterHtml.contains("listType:"))
 
         assertNull(YouTubeUrlParser.parse("javascript:alert(1)"))
         assertNull(YouTubeUrlParser.parse("https://evil.example.com/watch?v=dQw4w9WgXcQ"))
@@ -819,8 +838,7 @@ class ExampleRobolectricTest {
         val res = repository.addStudyVideo(
             title = "HSC Chemistry Organic Playlist",
             rawUrl = "https://www.youtube.com/playlist?list=PLOrganicChem2027",
-            subjectLabel = "Chemistry",
-            preferInAppEmbed = true
+            subjectLabel = "Chemistry"
         )
         assertTrue(res is OperationResult.Success)
         val id = (res as OperationResult.Success).data
@@ -829,13 +847,9 @@ class ExampleRobolectricTest {
         assertEquals(1, listAfterAdd.size)
         assertTrue(listAfterAdd.first().isPlaylist)
         assertEquals("Chemistry", listAfterAdd.first().subjectLabel)
-        assertEquals(true, listAfterAdd.first().preferInAppEmbed)
 
         repository.toggleStudyVideoWatched(id, true)
         assertTrue(repository.studyVideos.first().first().isWatched)
-
-        repository.setStudyVideoPreferredMode(id, false)
-        assertEquals(false, repository.studyVideos.first().first().preferInAppEmbed)
 
         repository.deleteStudyVideo(id)
         assertTrue(repository.studyVideos.first().isEmpty())
@@ -866,8 +880,7 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("focus_watch_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("watch_mode_custom_tabs").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("watch_mode_in_app").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("watch_summary_card").assertIsDisplayed()
 
         // Open Add Class dialog and save a playlist
         composeTestRule.onNodeWithTag("watch_add_button").performClick()
@@ -1040,19 +1053,47 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `anas pir SSE parser and thinkingBudget=0 configuration work accurately`() = runTest {
+    fun `anas pir model config, error classification, model list parsing, and SSE parser work accurately`() = runTest {
+        assertEquals("gemini-3.8-flash", GeminiModelConfig.PRIMARY_TEXT_MODEL)
+        assertEquals("gemini-3.5-flash-lite", GeminiModelConfig.FALLBACK_TEXT_MODEL)
+        assertFalse(GeminiModelConfig.PRIMARY_TEXT_MODEL.contains("2.5"))
+        assertFalse(GeminiModelConfig.FALLBACK_TEXT_MODEL.contains("2.5"))
+
         val sseLine = """data: {"candidates":[{"content":{"parts":[{"text":"আরে ভাই, "}]}}]}"""
         assertEquals("আরে ভাই, ", AnasPirMentorService.extractSseDeltaText(sseLine))
         assertEquals("", AnasPirMentorService.extractSseDeltaText("data: [DONE]"))
 
+        val modelsJson = """
+            {
+              "models": [
+                {"name":"models/gemini-3.8-flash","supportedGenerationMethods":["generateContent","countTokens"]},
+                {"name":"models/gemini-3.5-flash-lite","supportedGenerationMethods":["generateContent"]},
+                {"name":"models/embedding-001","supportedGenerationMethods":["embedContent"]}
+              ]
+            }
+        """.trimIndent()
+        val parsedModels = AnasPirMentorService.parseAvailableModelNames(modelsJson)
+        assertEquals(listOf("gemini-3.8-flash", "gemini-3.5-flash-lite"), parsedModels)
+
+        val err401 = AnasPirMentorService.classifyHttpError(401, """{"error":{"message":"Unauthorized"}}""", "gemini-3.8-flash")
+        assertTrue(err401.kind is DirectGeminiErrorKind.InvalidKey)
+        val err403 = AnasPirMentorService.classifyHttpError(403, """{"error":{"message":"Referer restriction","status":"PERMISSION_DENIED"}}""", "gemini-3.8-flash")
+        assertTrue(err403.kind is DirectGeminiErrorKind.ProjectRestricted)
+        val err404 = AnasPirMentorService.classifyHttpError(404, """{"error":{"message":"Model not found","status":"NOT_FOUND"}}""", "gemini-3.8-flash")
+        assertTrue(err404.kind is DirectGeminiErrorKind.ModelUnavailable)
+        val err429 = AnasPirMentorService.classifyHttpError(429, """{"error":{"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED"}}""", "gemini-3.8-flash")
+        assertTrue(err429.kind is DirectGeminiErrorKind.QuotaExceeded)
+
         val payloadJson = AnasPirMentorService.buildDirectGeminiRequestJson(
             priorMessages = emptyList(),
             userPrompt = "Help me",
-            progressData = "Today 0m"
+            progressData = "Today 0m",
+            memoryContext = "### LONG-TERM STUDENT MEMORY:\n- [Goal] BUET CSE"
         )
         val root = org.json.JSONObject(payloadJson)
         val genConfig = root.getJSONObject("generationConfig")
-        assertEquals(0, genConfig.getJSONObject("thinkingConfig").getInt("thinkingBudget"))
+        assertEquals(4096, genConfig.getInt("maxOutputTokens"))
+        assertTrue(payloadJson.contains("BUET CSE"))
 
         val prefs = UserPreferences(context)
         assertEquals(RevisionScheduleMode.AUTO_WEEKLY_7D, prefs.revisionScheduleMode.first())
@@ -1060,6 +1101,96 @@ class ExampleRobolectricTest {
         prefs.setSoundBoostPercent(175)
         assertEquals(175, prefs.soundBoostPercent.first())
         prefs.setSoundBoostPercent(100)
+    }
+
+    @Test
+    fun `playlist continuation token parser and mentor memory extraction with rolling summary work accurately`() = runTest {
+        val page1Json = """
+            {
+              "metadata": {"playlistMetadataRenderer": {"title": "Physics 1st Paper Full"}},
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "content": {
+                        "sectionListRenderer": {
+                          "contents": [{
+                            "itemSectionRenderer": {
+                              "contents": [{
+                                "playlistVideoListRenderer": {
+                                  "contents": [
+                                    {"playlistVideoRenderer": {"videoId": "vid101", "title": {"simpleText": "Lecture 101"}}},
+                                    {"continuationItemRenderer": {"continuationEndpoint": {"continuationCommand": {"token": "CONT_TOKEN_PAGE_2"}}}}
+                                  ]
+                                }
+                              }]
+                            }
+                          }]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val seen = HashSet<String>()
+        val page1 = YouTubePlaylistFetcher.parsePlaylistJsonPage(page1Json, seen, startIndex = 1)
+        assertEquals("Physics 1st Paper Full", page1.playlistTitle)
+        assertEquals(1, page1.episodes.size)
+        assertEquals("CONT_TOKEN_PAGE_2", page1.continuationToken)
+
+        val page2Json = """
+            {
+              "onResponseReceivedActions": [{
+                "appendContinuationItemsAction": {
+                  "continuationItems": [
+                    {"playlistVideoRenderer": {"videoId": "vid102", "title": {"simpleText": "Lecture 102"}}},
+                    {"playlistVideoRenderer": {"videoId": "vid101", "title": {"simpleText": "Dup skipped"}}}
+                  ]
+                }
+              }]
+            }
+        """.trimIndent()
+        val page2 = YouTubePlaylistFetcher.parsePlaylistJsonPage(page2Json, seen, startIndex = 2)
+        assertEquals(1, page2.episodes.size)
+        assertEquals("vid102", page2.episodes[0].videoId)
+        assertEquals(2, page2.episodes[0].episodeIndex)
+        assertNull(page2.continuationToken)
+
+        // Memory extraction + rolling summary + dedup
+        val extracted = MentorMemoryManager.extractCandidateMemories(
+            userPrompt = "My goal is BUET CSE, I am weak in Physics ভেক্টর, please explain in Bangla",
+            assistantReply = "ঠিক আছে, চল ধাপে ধাপে শুরু করি।"
+        )
+        assertTrue(extracted.any { it.category == MemoryCategory.GOAL })
+        assertTrue(extracted.any { it.category == MemoryCategory.WEAKNESS && it.memoryKey == "weakness_physics" })
+        assertTrue(extracted.any { it.category == MemoryCategory.PREFERENCE })
+
+        repository.ensureInitialized()
+        val convId = repository.createMentorConversation("Physics Help")
+        extracted.forEach {
+            repository.upsertMentorMemory(it.category, it.memoryKey, it.content, it.importance, convId)
+        }
+        // Upserting same key updates rather than duplicating
+        repository.upsertMentorMemory(MemoryCategory.WEAKNESS, "weakness_physics", "Updated weakness", 5, convId)
+        val physicsMemories = repository.getAllMentorMemories().filter { it.memoryKey == "weakness_physics" }
+        assertEquals(1, physicsMemories.size)
+        assertEquals("Updated weakness", physicsMemories[0].content)
+
+        val longMessages = (1..18).map { idx ->
+            MentorMessageEntity(
+                id = idx.toLong(),
+                conversationId = convId,
+                isFromUser = idx % 2 == 1,
+                text = "Turn message number $idx about Rotational Mechanics"
+            )
+        }
+        val summaryPair = MentorMemoryManager.buildRollingSummaryIfNeeded("", longMessages, lastSummarizedCount = 0)
+        assertNotNull(summaryPair)
+        assertEquals(6, summaryPair!!.second)
+        assertTrue(summaryPair.first.contains("Turn message number"))
     }
 
     @Test
@@ -1129,5 +1260,540 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("watch_back_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("active_routine_day_card").assertIsDisplayed()
+
+        // Verify Mentor Conversations & Memories dialogs
+        composeTestRule.onNodeWithTag("open_anas_pir_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mentor_new_chat_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("mentor_conversations_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mentor_conversations_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Close").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("mentor_memories_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mentor_memories_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("mentor_memory_input").performTextInput("Finish Vector today")
+        composeTestRule.onNodeWithTag("mentor_memory_add_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Close").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mentor_back_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // Verify Settings Cloud Sync Card
+        composeTestRule.onNodeWithTag("nav_settings").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_cloud_sync_card").assertIsDisplayed()
+    }
+
+    @Test
+    fun `embedded player startSeconds, in-app browser shim, playback position persistence, and thinkingBudget=0 work cleanly`() = runTest {
+        val link = YouTubeUrlParser.parse("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLPhysics123")
+        assertNotNull(link)
+
+        val theaterHtml = link!!.buildTheaterPlayerHtml(
+            episodeVideoId = "dQw4w9WgXcQ",
+            initialSpeed = 1.25f,
+            startSeconds = 185
+        )
+        assertTrue(theaterHtml.contains("start: 185"))
+        assertTrue(theaterHtml.contains("window.hscGetCurrentTime"))
+        assertTrue(theaterHtml.contains("window.HscPlayerBridge.onPlaybackTime"))
+        assertFalse(theaterHtml.contains("origin:"))
+
+        assertEquals(
+            "https://m.youtube.com/watch?v=epTwo999",
+            link.buildInAppBrowserUrl("epTwo999")
+        )
+        val shimJs = link.buildInAppBrowserShimJs(
+            episodeVideoId = "epTwo999",
+            initialSpeed = 1.5f,
+            startSeconds = 95
+        )
+        assertTrue(shimJs.contains("window.hscPlay"))
+        assertTrue(shimJs.contains("window.hscPause"))
+        assertTrue(shimJs.contains("window.hscSeekDelta"))
+        assertTrue(shimJs.contains("window.hscSetSpeed"))
+        assertTrue(shimJs.contains("window.__hscBrowserStartSec = 95"))
+
+        val prefs = com.example.data.local.UserPreferences(context)
+        prefs.setLastWatchCourseId(42L)
+        assertEquals(42L, prefs.lastWatchCourseId.first())
+        prefs.saveWatchPlaybackPosition("epTwo999", 240)
+        assertEquals(240, prefs.watchPlaybackPositions.first()["epTwo999"])
+        prefs.setLastWatchCourseId(null)
+        assertNull(prefs.lastWatchCourseId.first())
+
+        prefs.setGeminiApiKey("AIzaFirstKey123")
+        prefs.setPreferredGeminiModel("gemini-3.5-flash-lite")
+        assertEquals("gemini-3.5-flash-lite", prefs.preferredGeminiModel.first())
+        // Rotating key invalidates cached preferred model
+        prefs.setGeminiApiKey("AIzaSecondKey456")
+        assertEquals("", prefs.preferredGeminiModel.first())
+        prefs.setGeminiApiKey("")
+
+        val fastJson = AnasPirMentorService.buildDirectGeminiRequestJson(
+            priorMessages = emptyList(),
+            userPrompt = "Solve F = ma",
+            progressData = "Syllabus 2/46"
+        )
+        val fastPayload = org.json.JSONObject(fastJson)
+        val genCfg = fastPayload.getJSONObject("generationConfig")
+        assertEquals(4096, genCfg.getInt("maxOutputTokens"))
+        assertEquals(0, genCfg.getJSONObject("thinkingConfig").getInt("thinkingBudget"))
+
+        val legacyJson = AnasPirMentorService.buildDirectGeminiRequestJson(
+            priorMessages = emptyList(),
+            userPrompt = "Solve F = ma",
+            progressData = "Syllabus 2/46",
+            includeThinkingConfig = false
+        )
+        assertFalse(org.json.JSONObject(legacyJson).getJSONObject("generationConfig").has("thinkingConfig"))
+    }
+
+    @Test
+    fun `compose UI verifies Focus Watch embedded controls, playlist switching, in-app Browser mode, and resume state without launching external browser`() {
+        var activeCourseId: Long? = 10L
+        var savedVideoPos: Pair<String, Int>? = null
+        var lastPlayedEp = "vidEp1"
+        var ep1Watched = false
+
+        val course = com.example.data.local.StudyVideoEntity(
+            id = 10L,
+            title = "math",
+            subjectLabel = "Math",
+            originalUrl = "https://youtube.com/playlist?list=PLMathHSC2026",
+            videoId = "vidEp1",
+            playlistId = "PLMathHSC2026",
+            isPlaylist = true,
+            lastWatchedVideoId = "vidEp1"
+        )
+        val episodes = listOf(
+            com.example.data.local.PlaylistEpisodeEntity(
+                id = 101L,
+                studyVideoId = 10L,
+                episodeIndex = 1,
+                videoId = "vidEp1",
+                title = "এক ক্লাসেই ম্যাট্রিক্স ও নির্ণায়ক",
+                durationText = "4:06:24",
+                isWatched = false
+            ),
+            com.example.data.local.PlaylistEpisodeEntity(
+                id = 102L,
+                studyVideoId = 10L,
+                episodeIndex = 2,
+                videoId = "vidEp2",
+                title = "১ ক্লাসেই ভেক্টর শেষ",
+                durationText = "3:12:00",
+                isWatched = false
+            )
+        )
+
+        composeTestRule.setContent {
+            var currentEpisodes by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(episodes) }
+            var soundBoost by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(100) }
+            com.example.ui.screens.FocusWatchScreen(
+                videos = listOf(course),
+                episodesByCourse = mapOf(10L to currentEpisodes),
+                refreshingCourseId = null,
+                soundBoostPercent = soundBoost,
+                onSetSoundBoostPercent = { soundBoost = it },
+                onRefreshEpisodes = {},
+                onToggleEpisodeWatched = { epId, watched ->
+                    if (epId == 101L) ep1Watched = watched
+                    currentEpisodes = currentEpisodes.map {
+                        if (it.id == epId) it.copy(isWatched = watched) else it
+                    }
+                },
+                onMarkEpisodePlayed = { _, vid -> lastPlayedEp = vid },
+                onAddOnlineStudySeconds = {},
+                onAddVideo = { _, _, _, onDone -> onDone(null) },
+                onToggleWatched = { _, _ -> },
+                onDeleteVideo = {},
+                onBack = {},
+                initialCourseId = activeCourseId,
+                playbackPositions = mapOf("vidEp1" to 120),
+                onActiveCourseChanged = { activeCourseId = it },
+                onSavePlaybackPosition = { vid, sec -> savedVideoPos = vid to sec }
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Restores directly into active lecture inside embedded player
+        composeTestRule.onNodeWithTag("watch_inline_player").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("watch_topbar_browser_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("watch_curriculum_list")
+            .performScrollToNode(hasTestTag("watch_curriculum_browser_button"))
+        composeTestRule.onNodeWithTag("watch_curriculum_browser_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("watch_course_continue_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("watch_curriculum_list")
+            .performScrollToNode(hasText("Now Playing"))
+        composeTestRule.onNodeWithText("Now Playing").assertIsDisplayed()
+
+        // Transport controls + speed cycle
+        composeTestRule.onNodeWithTag("watch_play_pause_button").performClick()
+        composeTestRule.onNodeWithTag("watch_rewind_button").performClick()
+        composeTestRule.onNodeWithTag("watch_forward_button").performClick()
+        composeTestRule.onNodeWithTag("watch_speed_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("1.25x").assertIsDisplayed()
+
+        // Switch playlist lecture with Next button
+        composeTestRule.onNodeWithTag("watch_next_lecture_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("vidEp2", lastPlayedEp)
+
+        // Switch back with Previous button
+        composeTestRule.onNodeWithTag("watch_prev_lecture_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("vidEp1", lastPlayedEp)
+
+        // Toggle Browser button -> stays inside app (shows In-App Browser badge, no external intent!)
+        composeTestRule.onNodeWithTag("watch_topbar_browser_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("watch_inapp_browser_badge").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("watch_topbar_browser_button").assert(hasText("Embed"))
+        composeTestRule.onNodeWithTag("watch_curriculum_browser_button").assert(hasText("Embed"))
+
+        // Mark episode completed
+        composeTestRule.onNodeWithTag("watch_curriculum_list")
+            .performScrollToNode(hasTestTag("watch_episode_check_1"))
+        composeTestRule.onNodeWithTag("watch_episode_check_1").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(ep1Watched)
+    }
+
+    @Test
+    fun `daily chapter missions contain exact 5 Bengali steps`() {
+        assertEquals(
+            listOf(
+                "ক্লাস শেষ করা",
+                "থিওরি রিভিশন দেওয়া",
+                "ক খ মুখস্ত",
+                "বোর্ড CQ ও MCQ প্রাকটিস",
+                "লাস্ট রিভিশন"
+            ),
+            Master154Routine.DAILY_CHECKLIST_ITEMS
+        )
+    }
+
+    @Test
+    fun `youtube playlist parser handles over 25 videos, JSON_parse HTML, commandExecutorCommand, nextContinuationData, and playlistPanelVideoRenderer`() {
+        val page1Items = (1..18).joinToString(",") { idx ->
+            """{"playlistVideoRenderer":{"videoId":"vid_$idx","title":{"simpleText":"Lecture $idx"},"lengthText":{"simpleText":"12:30"}}}"""
+        }
+        val htmlWithJsonParse = """
+            <html><script>
+            var ytInitialData = JSON.parse('{"metadata":{"playlistMetadataRenderer":{"title":"Big HSC Playlist"}},"contents":{"playlistVideoListRenderer":{"contents":[$page1Items,{"continuationItemRenderer":{"continuationEndpoint":{"commandExecutorCommand":{"commands":[{"continuationCommand":{"token":"TOKEN_EXEC_2"}}]}}}}]}}}');
+            </script></html>
+        """.trimIndent()
+
+        val extractedJson = YouTubePlaylistFetcher.extractJsonFromHtml(htmlWithJsonParse)
+        assertNotNull(extractedJson)
+
+        val seen = HashSet<String>()
+        val page1 = YouTubePlaylistFetcher.parsePlaylistJsonPage(extractedJson!!, seen, startIndex = 1)
+        assertEquals("Big HSC Playlist", page1.playlistTitle)
+        assertEquals(18, page1.episodes.size)
+        assertEquals("TOKEN_EXEC_2", page1.continuationToken)
+
+        val page2Items = (19..28).joinToString(",") { idx ->
+            """{"playlistPanelVideoRenderer":{"videoId":"vid_$idx","title":{"runs":[{"text":"Panel Lecture $idx"}]},"lengthText":{"simpleText":"45:00"}}}"""
+        }
+        val page2Json = """
+            {
+              "onResponseReceivedActions": [{
+                "appendContinuationItemsAction": {
+                  "continuationItems": [$page2Items]
+                }
+              }],
+              "continuations": [{"nextContinuationData": {"continuation": "TOKEN_NEXT_3"}}]
+            }
+        """.trimIndent()
+        val page2 = YouTubePlaylistFetcher.parsePlaylistJsonPage(page2Json, seen, startIndex = 19)
+        assertEquals(10, page2.episodes.size)
+        assertEquals(28, seen.size)
+        assertEquals(28, page2.episodes.last().episodeIndex)
+        assertEquals("TOKEN_NEXT_3", page2.continuationToken)
+    }
+
+    @Test
+    fun `WAIFU AI system prompt enforces Tsundere companion rules while keeping model config intact`() {
+        val prompt = AnasPirMentorService.SYSTEM_INSTRUCTION
+        assertTrue(prompt.contains("WAIFU AI"))
+        assertTrue(prompt.contains("Tsundere"))
+        assertTrue(prompt.contains("Baka!"))
+        assertTrue(prompt.contains("Hmph!"))
+        assertTrue(prompt.contains("Ehehe~"))
+        assertTrue(prompt.contains("Yare Yare!"))
+        assertTrue(prompt.contains("HSC 2027"))
+        assertTrue(prompt.contains("Bangla") && prompt.contains("Banglish"))
+        assertTrue(prompt.contains("NO romantic or intimate roleplay"))
+        assertEquals("gemini-3.8-flash", GeminiModelConfig.PRIMARY_TEXT_MODEL)
+        assertEquals("gemini-3.5-flash-lite", GeminiModelConfig.FALLBACK_TEXT_MODEL)
+    }
+
+    @Test
+    fun `cloud snapshot merge is idempotent on repeated identical cloud bundles`() = runTest {
+        repository.ensureInitialized()
+        val bundle = com.example.firebase.CloudSnapshotBundle(
+            settings = com.example.firebase.CloudSettingsDoc(
+                examTitle = "HSC 2027",
+                examDateEpochDay = 21000L,
+                routineStartEpochDay = 20500L,
+                shiftDays = 2,
+                selectedRoutineDayIndex = 5,
+                weeklyTargetHours = 20
+            ),
+            subjects = emptyList(),
+            chapters = emptyList(),
+            missions = emptyList(),
+            routineDays = listOf(
+                com.example.firebase.CloudRoutineDayDoc(
+                    dayIndex = 0,
+                    completed = true,
+                    check0 = true,
+                    check1 = true,
+                    check2 = false,
+                    check3 = false,
+                    check4 = false,
+                    dailyNote = "Vector done",
+                    studySeconds = 3600L,
+                    completedEpochDay = 20501L
+                )
+            ),
+            extraMissions = emptyList(),
+            revisionTasks = emptyList(),
+            examResults = emptyList(),
+            weakTopics = emptyList(),
+            studyVideos = emptyList(),
+            playlistEpisodes = emptyList(),
+            dailyLogs = listOf(
+                com.example.firebase.CloudDailyLogDoc(
+                    epochDay = 20501L,
+                    pomodoroSeconds = 2400L,
+                    onlineStudySeconds = 1200L,
+                    chaptersCompleted = 1,
+                    revisionsCompleted = 0,
+                    routineDaysCompleted = 1
+                )
+            ),
+            mentorConversations = emptyList(),
+            mentorMessages = emptyList(),
+            mentorMemories = emptyList()
+        )
+
+        repository.mergeCloudSnapshot(bundle)
+        val firstSnap = repository.collectLocalSnapshot()
+        repository.mergeCloudSnapshot(bundle)
+        val secondSnap = repository.collectLocalSnapshot()
+
+        assertEquals(firstSnap.settings, secondSnap.settings)
+        assertEquals(firstSnap.routineDays, secondSnap.routineDays)
+        assertEquals(firstSnap.dailyStudyLogs, secondSnap.dailyStudyLogs)
+    }
+
+    @Test
+    fun `watch audio boost controller math, safe gain cap, and lifecycle work smoothly`() = runTest {
+        assertEquals(0, com.example.watch.WatchAudioBoostController.calculateGainMillibels(90))
+        assertEquals(0, com.example.watch.WatchAudioBoostController.calculateGainMillibels(100))
+        val gain125 = com.example.watch.WatchAudioBoostController.calculateGainMillibels(125)
+        val gain150 = com.example.watch.WatchAudioBoostController.calculateGainMillibels(150)
+        val gain200 = com.example.watch.WatchAudioBoostController.calculateGainMillibels(200)
+        assertTrue(gain125 in 1 until gain150)
+        assertTrue(gain150 in (gain125 + 1) until gain200)
+        assertEquals(com.example.watch.WatchAudioBoostController.MAX_SAFE_GAIN_MILLIBELS, gain200)
+        assertEquals(gain200, com.example.watch.WatchAudioBoostController.calculateGainMillibels(250))
+
+        assertEquals(0, com.example.watch.WatchAudioBoostController.calculateBoostedStreamVolume(5, 0, 150))
+        assertEquals(6, com.example.watch.WatchAudioBoostController.calculateBoostedStreamVolume(6, 15, 100))
+        assertEquals(11, com.example.watch.WatchAudioBoostController.calculateBoostedStreamVolume(6, 15, 150))
+        assertEquals(15, com.example.watch.WatchAudioBoostController.calculateBoostedStreamVolume(6, 15, 200))
+
+        val controller = com.example.watch.WatchAudioBoostController(context, this)
+        controller.requestPlaybackFocus()
+        controller.applyBoostPercent(150)
+        controller.applyBoostPercent(100)
+        controller.abandonPlaybackFocus()
+        controller.release()
+    }
+
+    @Test
+    fun `youtube player theater HTML and browser shim prevent redundant speed jitter and seek resets`() {
+        val link = YouTubeUrlParser.parse("https://www.youtube.com/watch?v=dQw4w9WgXcQ")!!
+        val theaterHtml = link.buildTheaterPlayerHtml(episodeVideoId = "dQw4w9WgXcQ", initialSpeed = 1.25f, startSeconds = 40)
+        assertTrue(theaterHtml.contains("Math.abs(cur - rate) > 0.01"))
+        assertTrue(theaterHtml.contains("window.HscPlayerBridge.onPlayerReady()"))
+        assertFalse(theaterHtml.contains("createMediaElementSource"))
+
+        val shimJs = link.buildInAppBrowserShimJs(episodeVideoId = "dQw4w9WgXcQ", initialSpeed = 1.25f, startSeconds = 40)
+        assertTrue(shimJs.contains("window.__hscShimInitVideoId"))
+        assertTrue(shimJs.contains("applyBrowserSpeedIfNeeded"))
+        assertFalse(shimJs.contains("createMediaElementSource"))
+    }
+
+    @Test
+    fun `study view model throttles periodic playback position saves and flushes on demand`() = kotlinx.coroutines.runBlocking {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val vm = com.example.ui.state.StudyViewModel(app)
+        val prefs = UserPreferences(context)
+        val vid = "throttleTestVid1"
+
+        suspend fun awaitPosition(expected: Int) {
+            val deadline = System.currentTimeMillis() + 5000L
+            while (System.currentTimeMillis() < deadline) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                if (prefs.watchPlaybackPositions.first()[vid] == expected) return
+                kotlinx.coroutines.delay(25L)
+            }
+            assertEquals(expected, prefs.watchPlaybackPositions.first()[vid])
+        }
+
+        vm.saveVideoPlaybackPosition(vid, 10, forceFlush = false)
+        awaitPosition(10)
+
+        // Small +3s delta during continuous playback is throttled (no DataStore churn)
+        vm.saveVideoPlaybackPosition(vid, 13, forceFlush = false)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        kotlinx.coroutines.delay(100L)
+        assertEquals(10, prefs.watchPlaybackPositions.first()[vid])
+
+        // >=15s delta persists automatically
+        vm.saveVideoPlaybackPosition(vid, 28, forceFlush = false)
+        awaitPosition(28)
+
+        // forceFlush persists immediately even for small deltas (pause / episode switch / exit)
+        vm.saveVideoPlaybackPosition(vid, 31, forceFlush = true)
+        awaitPosition(31)
+    }
+
+    @Test
+    fun `compose UI verifies Sound Boost presets, landscape Sound Boost overlay, and Settings exam label save`() {
+        val course = com.example.data.local.StudyVideoEntity(
+            id = 21L,
+            title = "Physics Vector",
+            subjectLabel = "Physics",
+            originalUrl = "https://www.youtube.com/watch?v=vec12345",
+            videoId = "vec12345",
+            playlistId = null,
+            isPlaylist = false
+        )
+        var currentBoost = 100
+        var savedExamDeadline: Pair<Long?, String?>? = null
+
+        composeTestRule.setContent {
+            var boostState by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(100) }
+            var showSettings by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            if (!showSettings) {
+                com.example.ui.screens.FocusWatchScreen(
+                    videos = listOf(course),
+                    episodesByCourse = emptyMap(),
+                    refreshingCourseId = null,
+                    soundBoostPercent = boostState,
+                    onSetSoundBoostPercent = {
+                        boostState = it
+                        currentBoost = it
+                    },
+                    onRefreshEpisodes = {},
+                    onToggleEpisodeWatched = { _, _ -> },
+                    onMarkEpisodePlayed = { _, _ -> },
+                    onAddOnlineStudySeconds = {},
+                    onAddVideo = { _, _, _, onDone -> onDone(null) },
+                    onToggleWatched = { _, _ -> },
+                    onDeleteVideo = {},
+                    onBack = { showSettings = true },
+                    initialCourseId = 21L
+                )
+            } else {
+                com.example.ui.screens.SettingsScreen(
+                    themeMode = com.example.data.local.ThemeMode.SYSTEM,
+                    examSettings = ExamSettingsEntity(examTitle = "HSC 2027", examDateEpochDay = 21000L),
+                    onSetThemeMode = {},
+                    onSetExamDeadline = { date, title -> savedExamDeadline = date to title },
+                    onSetRoutineStartDate = {},
+                    onUndoShiftDay = {},
+                    onResetRoutineAndLab = {},
+                    onExportBackupJson = { "{}" },
+                    onValidateBackupJson = { OperationResult.Error("none") },
+                    onRestoreBackup = { _, _ -> },
+                    onResetToDefaults = {},
+                    onShowMessage = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Portrait Sound Boost preset chips
+        composeTestRule.onNodeWithTag("watch_sound_boost_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("watch_sound_boost_preset_150").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(150, currentBoost)
+
+        // Enter landscape fullscreen -> Sound Boost toggle opens working overlay panel
+        composeTestRule.onNodeWithTag("watch_rotate_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("watch_landscape_sound_boost_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("watch_landscape_sound_boost_panel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("watch_landscape_sound_boost_slider").assertIsDisplayed()
+
+        // Exit landscape, exit course, exit Watch -> verify Settings standalone Exam Label Save button
+        composeTestRule.onNodeWithTag("watch_rotate_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("watch_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("watch_back_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_exam_title_input").performTextReplacement("HSC 2027 Final")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_save_exam_title_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(21000L to "HSC 2027 Final", savedExamDeadline)
+    }
+
+    @Test
+    fun `compose UI renders Neo-Tokyo Academy banners, WAIFU AI card, Study Lab timer clock, and navigation tabs cleanly`() {
+        composeTestRule.setContent {
+            HscMissionApp()
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.waitUntil(timeoutMillis = 5000) {
+            try {
+                composeTestRule.onNodeWithTag("open_anas_pir_card").assertIsDisplayed()
+                true
+            } catch (_: AssertionError) {
+                false
+            }
+        }
+
+        // Dashboard Neo-Tokyo hero & Focus Watch card
+        composeTestRule.onNodeWithTag("open_focus_watch_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("active_routine_day_card").assertIsDisplayed()
+
+        // Navigate across Study Lab & verify Hero Banner + Focus Timer Clock
+        composeTestRule.onNodeWithTag("nav_study_lab").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("study_lab_hero_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("study_lab_list")
+            .performScrollToNode(hasTestTag("focus_timer_clock"))
+        composeTestRule.onNodeWithTag("focus_timer_clock").assertIsDisplayed()
+
+        // Navigate to Missions & verify Extra Daily Missions card
+        composeTestRule.onNodeWithTag("nav_missions").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("extra_daily_missions_card").assertIsDisplayed()
+
+        // Open WAIFU AI Mentor intro card
+        composeTestRule.onNodeWithTag("nav_dashboard").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("open_anas_pir_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mentor_empty_intro_card").assertIsDisplayed()
     }
 }
+

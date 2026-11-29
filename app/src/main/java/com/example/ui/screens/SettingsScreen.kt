@@ -25,20 +25,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,9 +65,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.ai.GeminiModelConfig
 import com.example.data.local.BackupPayload
 import com.example.data.local.ExamSettingsEntity
 import com.example.data.local.RevisionScheduleMode
@@ -73,9 +79,15 @@ import com.example.domain.DateUtils
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.JsonPasteImportDialog
 import com.example.ui.components.StudyDatePickerDialog
+import com.example.ui.state.CloudSyncUiState
+import com.example.ui.state.GeminiKeyVerificationState
+import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.tabularMono
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -94,7 +106,12 @@ fun SettingsScreen(
     onResetToDefaults: () -> Unit,
     onShowMessage: (String) -> Unit,
     userGeminiApiKey: String = "",
-    onSaveGeminiApiKey: (String) -> Unit = {},
+    keyVerificationState: GeminiKeyVerificationState = GeminiKeyVerificationState.Idle,
+    onVerifyAndSaveGeminiApiKey: (String) -> Unit = {},
+    cloudSyncState: CloudSyncUiState = CloudSyncUiState(),
+    onSignInWithGoogle: () -> Unit = {},
+    onSignOutFromGoogle: () -> Unit = {},
+    onSyncWithCloudNow: () -> Unit = {},
     revisionScheduleMode: RevisionScheduleMode = RevisionScheduleMode.AUTO_WEEKLY_7D,
     revisionReminderEnabled: Boolean = false,
     revisionReminderTime: Pair<Int, Int> = 20 to 0,
@@ -308,6 +325,139 @@ fun SettingsScreen(
                 )
             }
 
+            // Google Account & Offline-First Cloud Sync Card
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_cloud_sync_card"),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CloudSync,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Google Cloud Sync",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+
+                        if (!cloudSyncState.isSignedIn) {
+                            Text(
+                                text = "Sign in with Google to securely sync your syllabus progress, 154-day routine, Focus Watch playlists, WAIFU AI chats, and study memories across devices. Works offline anytime.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(
+                                enabled = !cloudSyncState.isSigningIn,
+                                onClick = onSignInWithGoogle,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_google_sign_in_button")
+                            ) {
+                                if (cloudSyncState.isSigningIn) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Spacer(Modifier.size(8.dp))
+                                    Text("Signing in...")
+                                } else {
+                                    Icon(Icons.Outlined.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.size(8.dp))
+                                    Text("Sign in with Google")
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = cloudSyncState.userDisplayName?.takeIf { it.isNotBlank() }
+                                    ?: cloudSyncState.userEmail
+                                    ?: "Google Account Connected",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            cloudSyncState.userEmail?.takeIf { it.isNotBlank() }?.let { email ->
+                                Text(
+                                    text = email,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            val lastSyncedText = if (cloudSyncState.lastSyncAtMs > 0L) {
+                                val fmt = remember { SimpleDateFormat("MMM d, hh:mm a", Locale.US) }
+                                "Last synced: ${fmt.format(Date(cloudSyncState.lastSyncAtMs))}"
+                            } else {
+                                "Ready to sync with Firebase Cloud Firestore"
+                            }
+                            Text(
+                                text = lastSyncedText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    enabled = !cloudSyncState.isSyncing,
+                                    onClick = onSyncWithCloudNow,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_cloud_sync_now_button")
+                                ) {
+                                    if (cloudSyncState.isSyncing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                        Spacer(Modifier.size(6.dp))
+                                        Text("Syncing...")
+                                    } else {
+                                        Icon(Icons.Outlined.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text("Sync Now")
+                                    }
+                                }
+                                OutlinedButton(
+                                    enabled = !cloudSyncState.isSyncing,
+                                    onClick = onSignOutFromGoogle,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_google_sign_out_button")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.size(6.dp))
+                                    Text("Sign Out")
+                                }
+                            }
+                        }
+
+                        cloudSyncState.syncError?.takeIf { it.isNotBlank() }?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
+
             // Theme Card
             item {
                 SettingsSectionCard(title = "Appearance") {
@@ -343,13 +493,33 @@ fun SettingsScreen(
             // Exam Deadline Card
             item {
                 SettingsSectionCard(title = "HSC Exam Deadline", icon = Icons.Outlined.CalendarToday) {
-                    OutlinedTextField(
-                        value = examTitleDraft,
-                        onValueChange = { examTitleDraft = it },
-                        label = { Text("Exam Label") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    val trimmedExamLabel = examTitleDraft.trim()
+                    val examLabelDirty = trimmedExamLabel.isNotEmpty() && trimmedExamLabel != examSettings.examTitle
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = examTitleDraft,
+                            onValueChange = { examTitleDraft = it },
+                            label = { Text("Exam Label") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_exam_title_input")
+                        )
+                        if (examLabelDirty) {
+                            OutlinedButton(
+                                onClick = {
+                                    onSetExamDeadline(examSettings.examDateEpochDay, trimmedExamLabel)
+                                },
+                                modifier = Modifier.testTag("settings_save_exam_title_button")
+                            ) {
+                                Text("Save")
+                            }
+                        }
+                    }
                     Text(
                         text = examSettings.examDateEpochDay?.let {
                             "Current Exam Date: ${DateUtils.formatEpochDay(it)}"
@@ -390,7 +560,7 @@ fun SettingsScreen(
                     )
                     Text(
                         text = "Current Shift: +${DateUtils.toBnNum(examSettings.shiftDays)} দিন",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.tabularMono(),
                         color = if (examSettings.shiftDays > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(
@@ -511,7 +681,7 @@ fun SettingsScreen(
             item {
                 SettingsSectionCard(title = "Backup & Recovery (JSON)", icon = Icons.Outlined.Backup) {
                     Text(
-                        text = "Export all subjects, Bengali chapters, 154-day routine progress, daily Pomodoro & Video study logs, revisions, playlists, exam marks, weak topics, and missions to JSON (v4), or restore from v1–v4 backup.",
+                        text = "Export all subjects, Bengali chapters, 154-day routine progress, daily Pomodoro & Video study logs, revisions, playlists, exam marks, weak topics, missions, WAIFU AI chats, and memories to JSON (v5), or restore from v1–v5 backup.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -599,22 +769,24 @@ fun SettingsScreen(
                 }
             }
 
-            // Anas Pir Personal Gemini API Key Card
+            // WAIFU AI Personal Gemini API Key Card
             item {
                 var apiKeyDraft by remember(userGeminiApiKey) { mutableStateOf(userGeminiApiKey) }
                 var revealApiKey by remember { mutableStateOf(false) }
+                val isVerifyingKey = keyVerificationState is GeminiKeyVerificationState.Verifying
 
-                SettingsSectionCard(title = "Anas Pir AI Key (Direct Mode)", icon = Icons.Outlined.Key) {
+                SettingsSectionCard(title = "WAIFU AI Key (Google AI Studio)", icon = Icons.Outlined.Key) {
                     Text(
-                        text = "APK সরাসরি ফোনে চালালে Firebase AI-এর বদলে তোমার নিজের ফ্রি Gemini API Key (aistudio.google.com/apikey) দিয়ে সরাসরি Anas Pir চালানো যাবে।",
+                        text = "aistudio.google.com/apikey থেকে তোমার ফ্রি Gemini API Key এখানে দিলে ${GeminiModelConfig.PRIMARY_TEXT_MODEL} ও ${GeminiModelConfig.FALLBACK_TEXT_MODEL} সরাসরি x-goog-api-key হেডারে ভেরিফাই হয়ে সেভ হবে।",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = apiKeyDraft,
                         onValueChange = { apiKeyDraft = it },
-                        label = { Text("Gemini API Key (Optional)") },
-                        placeholder = { Text("AIzaSy...") },
+                        enabled = !isVerifyingKey,
+                        label = { Text("Google AI Studio API Key (Optional)") },
+                        placeholder = { Text("Paste Gemini API key") },
                         singleLine = true,
                         visualTransformation = if (revealApiKey) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -626,23 +798,56 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .testTag("settings_api_key_input")
                     )
+
+                    when (keyVerificationState) {
+                        is GeminiKeyVerificationState.Verifying -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Text(
+                                    text = "Verifying key & testing model access...",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                        is GeminiKeyVerificationState.Valid -> {
+                            Text(
+                                text = "Verified! Active model: ${keyVerificationState.activeModel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        is GeminiKeyVerificationState.Error -> {
+                            Text(
+                                text = keyVerificationState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        GeminiKeyVerificationState.Idle -> Unit
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = { onSaveGeminiApiKey(apiKeyDraft) },
+                            enabled = !isVerifyingKey,
+                            onClick = { onVerifyAndSaveGeminiApiKey(apiKeyDraft) },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("settings_api_key_save_button")
                         ) {
-                            Text("Save Key")
+                            Text(if (isVerifyingKey) "Verifying..." else "Verify & Save")
                         }
                         if (userGeminiApiKey.isNotBlank()) {
                             OutlinedButton(
+                                enabled = !isVerifyingKey,
                                 onClick = {
                                     apiKeyDraft = ""
-                                    onSaveGeminiApiKey("")
+                                    onVerifyAndSaveGeminiApiKey("")
                                 },
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -682,7 +887,7 @@ private fun SettingsSectionCard(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

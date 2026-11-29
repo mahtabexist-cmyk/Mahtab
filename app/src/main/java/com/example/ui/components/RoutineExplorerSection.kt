@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,9 +12,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +69,9 @@ import com.example.domain.RoutineBlockSpec
 import com.example.domain.RoutineDaySpec
 import com.example.domain.RoutineSummary
 import com.example.domain.StudyCalculations
+import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.tabularMono
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -313,160 +322,184 @@ private fun RoutineChapterBlockCard(
     val completedCount = days.count { routine.dayStatesMap[it.dayIndex]?.isCompleted == true }
     val allDone = completedCount == days.size
 
+    val isDark = LocalIsDarkTheme.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = 1.dp,
-            color = if (allDone) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            color = if (allDone) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
             else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(AcademyColors.accentStripeBrush(isDark))
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = block.subject,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                        Text(
-                            text = "$dateRange (${DateUtils.toBnNum(block.days)} দিন)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    val prefix = if (block.part != "Revision") "#${DateUtils.toBnNum(block.num)} " else ""
-                    Text(
-                        text = "$prefix${block.title}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Surface(
-                    color = if (allDone) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Text(
-                        text = "${DateUtils.toBnNum(completedCount)}/${DateUtils.toBnNum(block.days)} দিন",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (allDone) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                days.forEach { d ->
-                    val isDone = routine.dayStatesMap[d.dayIndex]?.isCompleted == true
-                    val isSelected = d.dayIndex == routine.activeDaySpec.dayIndex
-                    val hasExtra = routine.extraMissionsByDay[d.dayIndex]?.isNotEmpty() == true
-                    val dateText = DateUtils.formatBnDate(
-                        StudyCalculations.shiftedEpochDay(
-                            d.dayIndex, routine.routineStartEpochDay, routine.shiftDays
-                        )
-                    )
-
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSelectDay(d.dayIndex) }
-                            .testTag("routine_day_pill_${d.dayNumber}"),
-                        shape = RoundedCornerShape(10.dp),
-                        color = when {
-                            isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                            isDone -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                        },
-                        border = BorderStroke(
-                            width = if (isSelected) 1.5.dp else 1.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outlineVariant
-                        )
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = "Day ${DateUtils.toBnNum(d.dayNumber)}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    if (hasExtra) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.tertiary)
-                                        )
-                                    }
-                                }
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
                                 Text(
-                                    text = "$dateText · ${DateUtils.toBnNum(d.chapterDayNum)}ম দিন",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = block.subject,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
+                            Text(
+                                text = "$dateRange (${DateUtils.toBnNum(block.days)} দিন)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        val prefix = if (block.part != "Revision") "#${DateUtils.toBnNum(block.num)} " else ""
+                        Text(
+                            text = "$prefix${block.title}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
 
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(
-                                        if (isDone) MaterialTheme.colorScheme.primary
-                                        else Color.Transparent
-                                    )
-                                    .clickable { onToggleDayComplete(d.dayIndex) }
-                                    .testTag("routine_day_check_${d.dayNumber}"),
-                                contentAlignment = Alignment.Center
+                    Surface(
+                        color = if (allDone) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = "${DateUtils.toBnNum(completedCount)}/${DateUtils.toBnNum(block.days)} দিন",
+                            style = MaterialTheme.typography.labelMedium.tabularMono(),
+                            color = if (allDone) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    days.forEach { d ->
+                        val isDone = routine.dayStatesMap[d.dayIndex]?.isCompleted == true
+                        val isSelected = d.dayIndex == routine.activeDaySpec.dayIndex
+                        val hasExtra = routine.extraMissionsByDay[d.dayIndex]?.isNotEmpty() == true
+                        val dateText = DateUtils.formatBnDate(
+                            StudyCalculations.shiftedEpochDay(
+                                d.dayIndex, routine.routineStartEpochDay, routine.shiftDays
+                            )
+                        )
+                        val checkScale by animateFloatAsState(
+                            targetValue = if (isDone) 1.08f else 1.0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "day_pill_check_${d.dayNumber}"
+                        )
+
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onSelectDay(d.dayIndex) }
+                                .testTag("routine_day_pill_${d.dayNumber}"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = when {
+                                isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                isDone -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
+                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            },
+                            border = BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                if (isDone) {
-                                    Icon(
-                                        Icons.Filled.Check,
-                                        contentDescription = "Day ${d.dayNumber} completed",
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(16.dp)
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Day ${DateUtils.toBnNum(d.dayNumber)}",
+                                            style = MaterialTheme.typography.labelMedium.tabularMono(),
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        if (hasExtra) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.tertiary)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "$dateText · ${DateUtils.toBnNum(d.chapterDayNum)}ম দিন",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                } else {
-                                    Surface(
-                                        modifier = Modifier.size(22.dp),
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)
-                                    ) {}
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .scale(checkScale)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(
+                                            if (isDone) MaterialTheme.colorScheme.primary
+                                            else Color.Transparent
+                                        )
+                                        .clickable { onToggleDayComplete(d.dayIndex) }
+                                        .testTag("routine_day_check_${d.dayNumber}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isDone) {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = "Day ${d.dayNumber} completed",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    } else {
+                                        Surface(
+                                            modifier = Modifier.size(22.dp),
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)
+                                        ) {}
+                                    }
                                 }
                             }
                         }

@@ -20,12 +20,14 @@ import com.example.domain.Master154Routine
         RevisionTaskEntity::class,
         ExamResultEntity::class,
         WeakTopicEntity::class,
+        MentorConversationEntity::class,
         MentorMessageEntity::class,
+        MentorMemoryEntity::class,
         StudyVideoEntity::class,
         PlaylistEpisodeEntity::class,
         DailyStudyLogEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -38,7 +40,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun revisionTaskDao(): RevisionTaskDao
     abstract fun examResultDao(): ExamResultDao
     abstract fun weakTopicDao(): WeakTopicDao
+    abstract fun mentorConversationDao(): MentorConversationDao
     abstract fun mentorMessageDao(): MentorMessageDao
+    abstract fun mentorMemoryDao(): MentorMemoryDao
     abstract fun studyVideoDao(): StudyVideoDao
     abstract fun playlistEpisodeDao(): PlaylistEpisodeDao
     abstract fun dailyStudyLogDao(): DailyStudyLogDao
@@ -245,6 +249,64 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `mentor_conversations` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `summary` TEXT NOT NULL,
+                        `message_count_at_summary` INTEGER NOT NULL,
+                        `created_at_timestamp` INTEGER NOT NULL,
+                        `updated_at_timestamp` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `mentor_memories` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `memory_key` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `importance` INTEGER NOT NULL,
+                        `source_conversation_id` INTEGER,
+                        `created_at_timestamp` INTEGER NOT NULL,
+                        `updated_at_timestamp` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_mentor_memories_memory_key` ON `mentor_memories`(`memory_key`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_mentor_memories_category` ON `mentor_memories`(`category`)"
+                )
+                db.execSQL(
+                    "ALTER TABLE `mentor_messages` ADD COLUMN `conversation_id` INTEGER NOT NULL DEFAULT 1"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_mentor_messages_conversation_id` ON `mentor_messages`(`conversation_id`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_mentor_messages_created_at_timestamp` ON `mentor_messages`(`created_at_timestamp`)"
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `mentor_conversations` (
+                        `id`, `title`, `summary`, `message_count_at_summary`, `created_at_timestamp`, `updated_at_timestamp`
+                    )
+                    SELECT 1, 'Previous Mentor Chat', '', 0,
+                        COALESCE(MIN(`created_at_timestamp`), 0),
+                        COALESCE(MAX(`created_at_timestamp`), 0)
+                    FROM `mentor_messages`
+                    WHERE EXISTS (SELECT 1 FROM `mentor_messages`)
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -252,7 +314,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "hsc_mission_tracker.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigrationOnDowngrade(true)
                     .build()
                     .also { INSTANCE = it }

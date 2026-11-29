@@ -10,13 +10,20 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Dashboard
@@ -33,14 +40,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,8 +62,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -73,7 +86,9 @@ import com.example.ui.screens.StudyLabScreen
 import com.example.ui.screens.SubjectsScreen
 import com.example.ui.state.StudyViewModel
 import com.example.ui.state.UiEvent
+import com.example.ui.theme.AcademyColors
 import com.example.ui.theme.HscMissionTheme
+import com.example.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.launch
 
 object AppRoutes {
@@ -152,7 +167,12 @@ fun HscMissionApp(
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
     val refreshingCourseId by viewModel.refreshingCourseId.collectAsStateWithLifecycle()
     val mentorMessages by viewModel.mentorMessages.collectAsStateWithLifecycle()
+    val mentorConversations by viewModel.mentorConversations.collectAsStateWithLifecycle()
+    val activeConversation by viewModel.activeConversation.collectAsStateWithLifecycle()
+    val mentorMemories by viewModel.mentorMemories.collectAsStateWithLifecycle()
     val mentorUiState by viewModel.mentorUiState.collectAsStateWithLifecycle()
+    val keyVerificationState by viewModel.geminiKeyVerification.collectAsStateWithLifecycle()
+    val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -188,6 +208,10 @@ fun HscMissionApp(
         } else {
             viewModel.setRevisionReminder(true)
         }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.attemptAutoGoogleSignIn(context)
     }
 
     LaunchedEffect(viewModel) {
@@ -241,27 +265,54 @@ fun HscMissionApp(
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
                     if (showChrome && !useNavRail) {
-                        NavigationBar {
-                            navTabs.forEach { tab ->
-                                val selected = currentRoute == tab.route
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateToTab(tab.route) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("nav_${tab.route}")
-                                )
+                        val isDark = LocalIsDarkTheme.current
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            color = AcademyColors.navBarContainer(isDark),
+                            tonalElevation = 4.dp,
+                            shadowElevation = 8.dp,
+                            border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
+                        ) {
+                            NavigationBar(
+                                modifier = Modifier.height(64.dp),
+                                containerColor = Color.Transparent,
+                                windowInsets = WindowInsets(0),
+                                tonalElevation = 0.dp
+                            ) {
+                                navTabs.forEach { tab ->
+                                    val selected = currentRoute == tab.route
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { navigateToTab(tab.route) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = tab.label
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tab.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        modifier = Modifier.testTag("nav_${tab.route}")
+                                    )
+                                }
                             }
                         }
                     }
@@ -271,9 +322,13 @@ fun HscMissionApp(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
                 ) {
                     if (useNavRail) {
-                        NavigationRail {
+                        val isDark = LocalIsDarkTheme.current
+                        NavigationRail(
+                            containerColor = AcademyColors.navBarContainer(isDark)
+                        ) {
                             navTabs.forEach { tab ->
                                 val selected = currentRoute == tab.route
                                 NavigationRailItem(
@@ -285,11 +340,28 @@ fun HscMissionApp(
                                             contentDescription = tab.label
                                         )
                                     },
-                                    label = { Text(tab.label) },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
                                     modifier = Modifier.testTag("nav_${tab.route}")
                                 )
                             }
                         }
+                        VerticalDivider(
+                            modifier = Modifier.fillMaxHeight(),
+                            color = AcademyColors.glassBorderColor(isDark)
+                        )
                     }
 
                     if (uiState.isLoading) {
@@ -521,7 +593,16 @@ fun HscMissionApp(
                                         }
                                     },
                                     userGeminiApiKey = uiState.userGeminiApiKey,
-                                    onSaveGeminiApiKey = { key -> viewModel.setGeminiApiKey(key) },
+                                    keyVerificationState = keyVerificationState,
+                                    onVerifyAndSaveGeminiApiKey = { key ->
+                                        viewModel.verifyAndSaveGeminiApiKey(key)
+                                    },
+                                    cloudSyncState = cloudSyncState,
+                                    onSignInWithGoogle = { viewModel.signInWithGoogle(context) },
+                                    onSignOutFromGoogle = { viewModel.signOutFromGoogle(context) },
+                                    onSyncWithCloudNow = {
+                                        viewModel.syncWithCloudNow(forcePullMerge = true, showToast = true)
+                                    },
                                     revisionScheduleMode = uiState.revisionScheduleMode,
                                     revisionReminderEnabled = uiState.revisionReminderEnabled,
                                     revisionReminderTime = uiState.revisionReminderTime,
@@ -539,6 +620,10 @@ fun HscMissionApp(
                                     uiState = uiState,
                                     messages = mentorMessages,
                                     mentorUiState = mentorUiState,
+                                    conversations = mentorConversations,
+                                    activeConversation = activeConversation,
+                                    memories = mentorMemories,
+                                    keyVerificationState = keyVerificationState,
                                     onSendMessage = { prompt, bmp ->
                                         viewModel.sendMentorMessage(prompt, bmp)
                                     },
@@ -551,11 +636,29 @@ fun HscMissionApp(
                                     onClearChat = {
                                         viewModel.clearMentorChat()
                                     },
+                                    onNewChat = {
+                                        viewModel.createNewMentorChat()
+                                    },
+                                    onSelectConversation = { convId ->
+                                        viewModel.selectMentorConversation(convId)
+                                    },
+                                    onDeleteConversation = { convId ->
+                                        viewModel.deleteMentorConversation(convId)
+                                    },
+                                    onAddManualMemory = { category, content ->
+                                        viewModel.addManualMentorMemory(category, content)
+                                    },
+                                    onDeleteMemory = { memId ->
+                                        viewModel.deleteMentorMemory(memId)
+                                    },
                                     onDismissError = {
                                         viewModel.dismissMentorError()
                                     },
-                                    onSaveGeminiApiKey = { key ->
-                                        viewModel.setGeminiApiKey(key)
+                                    onVerifyAndSaveGeminiApiKey = { key, onDone ->
+                                        viewModel.verifyAndSaveGeminiApiKey(key, onDone)
+                                    },
+                                    onResetKeyVerification = {
+                                        viewModel.resetGeminiKeyVerification()
                                     },
                                     onBack = {
                                         if (navController.currentBackStackEntry?.destination?.route == AppRoutes.MENTOR) {
@@ -570,9 +673,7 @@ fun HscMissionApp(
                                     videos = uiState.studyVideos,
                                     episodesByCourse = uiState.playlistEpisodesByCourse,
                                     refreshingCourseId = refreshingCourseId,
-                                    globalMode = uiState.watchPlaybackMode,
                                     soundBoostPercent = uiState.soundBoostPercent,
-                                    onSetGlobalMode = { mode -> viewModel.setWatchPlaybackMode(mode) },
                                     onSetSoundBoostPercent = { pct -> viewModel.setSoundBoostPercent(pct) },
                                     onRefreshEpisodes = { courseId -> viewModel.refreshPlaylistEpisodes(courseId) },
                                     onToggleEpisodeWatched = { epId, watched ->
@@ -582,28 +683,30 @@ fun HscMissionApp(
                                         viewModel.markPlaylistEpisodePlayed(courseId, vidId)
                                     },
                                     onAddOnlineStudySeconds = { secs -> viewModel.addOnlineStudySeconds(secs) },
-                                    onAddVideo = { title, url, subject, preferInApp, onDone ->
-                                        viewModel.addStudyVideo(title, url, subject, preferInApp, onDone)
+                                    onAddVideo = { title, url, subject, onDone ->
+                                        viewModel.addStudyVideo(title, url, subject, onDone)
                                     },
                                     onToggleWatched = { id, watched ->
                                         viewModel.toggleStudyVideoWatched(id, watched)
                                     },
-                                    onSetVideoMode = { id, preferInApp ->
-                                        viewModel.setStudyVideoPreferredMode(id, preferInApp)
-                                    },
                                     onDeleteVideo = { id ->
                                         viewModel.deleteStudyVideo(id)
-                                    },
-                                    onShowMessage = { msg ->
-                                        scope.launch {
-                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                            snackbarHostState.showSnackbar(msg)
-                                        }
                                     },
                                     onBack = {
                                         if (navController.currentBackStackEntry?.destination?.route == AppRoutes.WATCH) {
                                             navController.popBackStack()
                                         }
+                                    },
+                                    initialCourseId = uiState.lastWatchCourseId,
+                                    playbackPositions = uiState.watchPlaybackPositions,
+                                    onActiveCourseChanged = { courseId ->
+                                        viewModel.setActiveWatchCourseId(courseId)
+                                    },
+                                    onSavePlaybackPosition = { videoId, sec ->
+                                        viewModel.saveVideoPlaybackPosition(videoId, sec, forceFlush = false)
+                                    },
+                                    onFlushPlaybackPosition = { videoId, sec ->
+                                        viewModel.saveVideoPlaybackPosition(videoId, sec, forceFlush = true)
                                     }
                                 )
                             }

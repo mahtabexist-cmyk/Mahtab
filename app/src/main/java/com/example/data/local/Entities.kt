@@ -16,14 +16,23 @@ enum class ThemeMode {
     DARK
 }
 
-enum class WatchPlaybackMode {
-    CUSTOM_TABS,
-    IN_APP_EMBED
-}
-
 enum class RevisionScheduleMode {
     AUTO_WEEKLY_7D,
     CLASSIC_SPACED
+}
+
+enum class MemoryCategory(val label: String) {
+    GOAL("Goal"),
+    WEAKNESS("Weakness"),
+    PREFERENCE("Preference"),
+    STUDY_PLAN("Study Plan"),
+    DECISION("Decision"),
+    ACADEMIC_NOTE("Academic Note");
+
+    companion object {
+        fun fromRaw(raw: String?): MemoryCategory =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: ACADEMIC_NOTE
+    }
 }
 
 @Entity(
@@ -198,15 +207,52 @@ data class WeakTopicEntity(
     @ColumnInfo(name = "created_epoch_day") val createdEpochDay: Long
 )
 
-@Entity(tableName = "mentor_messages")
+@Entity(tableName = "mentor_conversations")
+data class MentorConversationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String = "WAIFU AI Session",
+    val summary: String = "",
+    @ColumnInfo(name = "message_count_at_summary") val messageCountAtSummary: Int = 0,
+    @ColumnInfo(name = "created_at_timestamp") val createdAtTimestamp: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "updated_at_timestamp") val updatedAtTimestamp: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "mentor_messages",
+    indices = [
+        Index(value = ["conversation_id"]),
+        Index(value = ["created_at_timestamp"])
+    ]
+)
 data class MentorMessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @ColumnInfo(name = "conversation_id") val conversationId: Long = 1L,
     @ColumnInfo(name = "is_from_user") val isFromUser: Boolean,
     val text: String,
     @ColumnInfo(name = "has_image") val hasImage: Boolean = false,
     @ColumnInfo(name = "is_error") val isError: Boolean = false,
     @ColumnInfo(name = "created_at_timestamp") val createdAtTimestamp: Long = System.currentTimeMillis()
 )
+
+@Entity(
+    tableName = "mentor_memories",
+    indices = [
+        Index(value = ["memory_key"], unique = true),
+        Index(value = ["category"])
+    ]
+)
+data class MentorMemoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val category: String = MemoryCategory.ACADEMIC_NOTE.name,
+    @ColumnInfo(name = "memory_key") val memoryKey: String,
+    val content: String,
+    val importance: Int = 3,
+    @ColumnInfo(name = "source_conversation_id") val sourceConversationId: Long? = null,
+    @ColumnInfo(name = "created_at_timestamp") val createdAtTimestamp: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "updated_at_timestamp") val updatedAtTimestamp: Long = System.currentTimeMillis()
+) {
+    fun categoryEnum(): MemoryCategory = MemoryCategory.fromRaw(category)
+}
 
 @Entity(
     tableName = "study_videos",

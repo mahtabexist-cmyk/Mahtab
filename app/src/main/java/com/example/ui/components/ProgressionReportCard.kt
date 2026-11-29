@@ -59,6 +59,8 @@ import com.example.domain.HeatmapCell
 import com.example.domain.ProgressionBucket
 import com.example.domain.ProgressionTimeframe
 import com.example.domain.StudyReportSummary
+import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.tabularMono
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -91,7 +93,7 @@ fun ProgressionReportCard(
             .testTag("progression_report_card"),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -204,14 +206,14 @@ fun ProgressionReportCard(
                             )
                             Text(
                                 text = "Total ${DateUtils.formatHoursMinutes(bucket.totalStudySeconds)}",
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelLarge.tabularMono(),
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Text(
                             text = "Pomodoro: ${DateUtils.formatHoursMinutes(bucket.pomodoroSeconds)} · Video Class: ${DateUtils.formatHoursMinutes(bucket.onlineStudySeconds)} · Ch: ${DateUtils.toBnNum(bucket.chaptersCompleted)} · Rev: ${DateUtils.toBnNum(bucket.revisionsCompleted)}",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.tabularMono(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -311,7 +313,7 @@ private fun ReportKpiBox(
             )
             Text(
                 text = mainValue,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.tabularMono(),
                 fontWeight = FontWeight.Bold,
                 color = accent,
                 maxLines = 1,
@@ -319,7 +321,7 @@ private fun ReportKpiBox(
             )
             Text(
                 text = subValue,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.tabularMono(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
