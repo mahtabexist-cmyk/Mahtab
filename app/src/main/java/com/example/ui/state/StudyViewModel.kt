@@ -1293,8 +1293,6 @@ class StudyViewModel(
         viewModelScope.launch {
             when (val res = repository.restoreFromBackup(payload)) {
                 is OperationResult.Success -> {
-                    val restoredConvId = repository.getFirstMentorConversationId() ?: 0L
-                    preferences.setActiveMentorConversationId(restoredConvId)
                     val msg = "Restored ${payload.subjects.size} subjects, ${payload.totalChaptersCount} chapters, ${payload.missions.size} missions."
                     onDone(true, msg)
                     _events.emit(UiEvent.ShowMessage(msg))

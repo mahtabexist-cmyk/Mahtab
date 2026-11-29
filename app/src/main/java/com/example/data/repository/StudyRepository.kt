@@ -318,9 +318,6 @@ class StudyRepository(private val db: AppDatabase) {
     suspend fun getMentorConversation(id: Long): MentorConversationEntity? =
         mentorConversationDao.getConversationById(id)
 
-    suspend fun getFirstMentorConversationId(): Long? =
-        mentorConversationDao.getAllConversations().firstOrNull()?.id
-
     suspend fun updateConversationTitleIfDefault(conversationId: Long, firstUserMessage: String) {
         val conv = mentorConversationDao.getConversationById(conversationId) ?: return
         val now = System.currentTimeMillis()
@@ -1767,20 +1764,12 @@ class StudyRepository(private val db: AppDatabase) {
 
             // 11. Mentor Conversations & Messages
             val localConvs = mentorConversationDao.getAllConversations()
-            val convKeyToLocal = localConvs
-                .associateBy { CloudDocIds.mentorConversationKey(it) }
-                .toMutableMap()
-            val convFallbackToLocal = localConvs
-                .associateBy { "${it.createdAtTimestamp}::${it.title.trim().lowercase()}" }
-                .toMutableMap()
             val convKeyToLocalId = localConvs
                 .associate { CloudDocIds.mentorConversationKey(it) to it.id }
                 .toMutableMap()
             cloud.mentorConversations.forEach { cc ->
                 val cloudKey = "conv_${cc.createdAtTimestamp}_${cc.localConversationId}"
-                val fallbackKey = "${cc.createdAtTimestamp}::${cc.title.trim().lowercase()}"
-                val matchedLocal = convKeyToLocal[cloudKey] ?: convFallbackToLocal[fallbackKey]
-                if (matchedLocal == null) {
+                if (!convKeyToLocalId.containsKey(cloudKey)) {
                     val insertedId = mentorConversationDao.insertConversation(
                         MentorConversationEntity(
                             title = cc.title,
@@ -1791,18 +1780,6 @@ class StudyRepository(private val db: AppDatabase) {
                         )
                     )
                     convKeyToLocalId[cloudKey] = insertedId
-                } else {
-                    convKeyToLocalId[cloudKey] = matchedLocal.id
-                    if (cc.messageCountAtSummary > matchedLocal.messageCountAtSummary ||
-                        (matchedLocal.summary.isBlank() && cc.summary.isNotBlank())
-                    ) {
-                        mentorConversationDao.updateSummary(
-                            id = matchedLocal.id,
-                            summary = cc.summary.ifBlank { matchedLocal.summary },
-                            messageCount = maxOf(matchedLocal.messageCountAtSummary, cc.messageCountAtSummary),
-                            updatedAt = maxOf(matchedLocal.updatedAtTimestamp, cc.updatedAtTimestamp)
-                        )
-                    }
                 }
             }
 
