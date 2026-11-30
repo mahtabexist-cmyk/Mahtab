@@ -5,95 +5,122 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 // ============================================================================
-// Neo-Tokyo Academy — Warm Washi Daylight (Light Theme)
+// Emerald-Obsidian & Electric Lime — Warm Mint Daylight (Light Theme)
 // ============================================================================
-val AcademyCyanLight = Color(0xFF0284C7)
-val AcademyOnCyanLight = Color(0xFFFFFFFF)
-val AcademyCyanContainerLight = Color(0xFFE0F2FE)
-val AcademyOnCyanContainerLight = Color(0xFF075985)
+val AcademyLimeLight = Color(0xFF159922)
+val AcademyOnLimeLight = Color(0xFFFFFFFF)
+val AcademyLimeContainerLight = Color(0xFFDCFBDD)
+val AcademyOnLimeContainerLight = Color(0xFF063D0D)
 
-val SakuraRoseLight = Color(0xFFE11D48)
-val SakuraOnRoseLight = Color(0xFFFFFFFF)
-val SakuraRoseContainerLight = Color(0xFFFFE4E6)
-val SakuraOnRoseContainerLight = Color(0xFF9F1239)
+val EmeraldMintLight = Color(0xFF059669)
+val EmeraldOnMintLight = Color(0xFFFFFFFF)
+val EmeraldMintContainerLight = Color(0xFFD1FAE5)
+val EmeraldOnMintContainerLight = Color(0xFF064E3B)
 
 val LanternGoldLight = Color(0xFFD97706)
 val LanternOnGoldLight = Color(0xFFFFFFFF)
 val LanternGoldContainerLight = Color(0xFFFEF3C7)
-val LanternOnGoldContainerLight = Color(0xFF92400E)
+val LanternOnGoldContainerLight = Color(0xFF78350F)
 
 val ErrorLight = Color(0xFFDC2626)
 val OnErrorLight = Color(0xFFFFFFFF)
 val ErrorContainerLight = Color(0xFFFEE2E2)
 val OnErrorContainerLight = Color(0xFF991B1B)
 
-val BackgroundLight = Color(0xFFFAF7F2)
-val OnBackgroundLight = Color(0xFF0F172A)
+val BackgroundLight = Color(0xFFF2F6F3)
+val OnBackgroundLight = Color(0xFF0B140E)
 val SurfaceLight = Color(0xFFFFFFFF)
-val OnSurfaceLight = Color(0xFF0F172A)
-val SurfaceVariantLight = Color(0xFFF1ECE4)
-val OnSurfaceVariantLight = Color(0xFF475569)
-val OutlineLight = Color(0xFFC8BFB2)
-val OutlineVariantLight = Color(0xFFE2DBD0)
+val OnSurfaceLight = Color(0xFF0B140E)
+val SurfaceVariantLight = Color(0xFFE5EDE7)
+val OnSurfaceVariantLight = Color(0xFF435749)
+val OutlineLight = Color(0xFFB4C5B9)
+val OutlineVariantLight = Color(0xFFD4E0D7)
 
 // ============================================================================
-// Neo-Tokyo Academy — Midnight Ink (Dark Theme)
+// Emerald-Obsidian & Electric Lime (Reference Image 1 Dark Theme)
 // ============================================================================
-val AcademyCyanDark = Color(0xFF38BDF8)
-val AcademyOnCyanDark = Color(0xFF031926)
-val AcademyCyanContainerDark = Color(0xFF0C3652)
-val AcademyOnCyanContainerDark = Color(0xFFB8EAFF)
+val AcademyLimeDark = Color(0xFF53F53B)
+val AcademyOnLimeDark = Color(0xFF061508)
+val AcademyLimeContainerDark = Color(0xFF153819)
+val AcademyOnLimeContainerDark = Color(0xFFA7FF98)
 
-val SakuraRoseDark = Color(0xFFFB7185)
-val SakuraOnRoseDark = Color(0xFF3F0714)
-val SakuraRoseContainerDark = Color(0xFF4C1223)
-val SakuraOnRoseContainerDark = Color(0xFFFFD6DD)
+val EmeraldMintDark = Color(0xFF34D399)
+val EmeraldOnMintDark = Color(0xFF042218)
+val EmeraldMintContainerDark = Color(0xFF103226)
+val EmeraldOnMintContainerDark = Color(0xFFA7F3D0)
 
 val LanternGoldDark = Color(0xFFFBBF24)
 val LanternOnGoldDark = Color(0xFF361B00)
-val LanternGoldContainerDark = Color(0xFF472C04)
+val LanternGoldContainerDark = Color(0xFF422C08)
 val LanternOnGoldContainerDark = Color(0xFFFDE68A)
 
 val ErrorDark = Color(0xFFFF6B81)
 val OnErrorDark = Color(0xFF450A14)
-val ErrorContainerDark = Color(0xFF5A1623)
+val ErrorContainerDark = Color(0xFF4C1420)
 val OnErrorContainerDark = Color(0xFFFFD8DF)
 
-val BackgroundDark = Color(0xFF080B14)
-val OnBackgroundDark = Color(0xFFF1F5F9)
-val SurfaceDark = Color(0xFF101626)
-val OnSurfaceDark = Color(0xFFF1F5F9)
-val SurfaceVariantDark = Color(0xFF172036)
-val OnSurfaceVariantDark = Color(0xFF94A3B8)
-val OutlineDark = Color(0xFF33415F)
-val OutlineVariantDark = Color(0xFF24304D)
+val BackgroundDark = Color(0xFF050A07)
+val OnBackgroundDark = Color(0xFFF3F8F4)
+val SurfaceDark = Color(0xFF101913)
+val OnSurfaceDark = Color(0xFFF3F8F4)
+val SurfaceVariantDark = Color(0xFF17241C)
+val OnSurfaceVariantDark = Color(0xFF9CB0A3)
+val OutlineDark = Color(0xFF314739)
+val OutlineVariantDark = Color(0xFF213328)
 
 // ============================================================================
-// Semantic Neo-Tokyo Academy Tokens (Gradients, Scrims & Glass Hairlines)
+// Semantic Emerald-Obsidian Tokens (Atmospheric Glows, Frosted Glass & Accents)
 // ============================================================================
 object AcademyColors {
-    val cyanElectric = Color(0xFF22D3EE)
-    val sakuraGlow = Color(0xFFFB7185)
+    val electricLime = Color(0xFF53F53B)
+    val limeInk = Color(0xFF061508)
+    val cyanElectric = Color(0xFF53F53B)
+    val sakuraGlow = Color(0xFF34D399)
     val lanternWarm = Color(0xFFFBBF24)
-    val studioBezelDark = Color(0xFF060911)
-    val onlineEmerald = Color(0xFF34D399)
+    val studioBezelDark = Color(0xFF000000)
+    val onlineEmerald = Color(0xFF53F53B)
+    val topGlowEmerald = Color(0xFF0B351C)
+    val frostedCardOverlayDark = Color(0xD9101B14)
+    val frostedCardOverlayLight = Color(0xEBEDF5EF)
+
+    @Composable
+    fun backdropBrush(isDark: Boolean = LocalIsDarkTheme.current): Brush {
+        return if (isDark) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF0C341D),
+                    Color(0xFF071B10),
+                    Color(0xFF050A07),
+                    Color(0xFF050A07)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFFE3F2E7),
+                    Color(0xFFF2F6F3),
+                    Color(0xFFF2F6F3)
+                )
+            )
+        }
+    }
 
     @Composable
     fun heroScrimBrush(isDark: Boolean = LocalIsDarkTheme.current): Brush {
         return if (isDark) {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xB8080B14),
-                    Color(0xD90D1426),
-                    Color(0xF5101626)
+                    Color(0x33050A07),
+                    Color(0xA608120C),
+                    Color(0xEB0A140E)
                 )
             )
         } else {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xA60F172A),
-                    Color(0xCF142038),
-                    Color(0xEB182640)
+                    Color(0x38050A07),
+                    Color(0xAD09140D),
+                    Color(0xEB0C1A11)
                 )
             )
         }
@@ -101,34 +128,58 @@ object AcademyColors {
 
     @Composable
     fun accentStripeBrush(isDark: Boolean = LocalIsDarkTheme.current): Brush {
-        val c1 = if (isDark) AcademyCyanDark else AcademyCyanLight
-        val c2 = if (isDark) SakuraRoseDark else SakuraRoseLight
+        val c1 = if (isDark) AcademyLimeDark else AcademyLimeLight
+        val c2 = if (isDark) EmeraldMintDark else EmeraldMintLight
         return Brush.verticalGradient(colors = listOf(c1, c2))
     }
 
     @Composable
     fun horizontalAccentBrush(isDark: Boolean = LocalIsDarkTheme.current): Brush {
-        val c1 = if (isDark) AcademyCyanDark else AcademyCyanLight
-        val c2 = if (isDark) cyanElectric else Color(0xFF0EA5E9)
-        val c3 = if (isDark) SakuraRoseDark else SakuraRoseLight
-        return Brush.horizontalGradient(colors = listOf(c1, c2, c3))
+        val c1 = if (isDark) AcademyLimeDark else AcademyLimeLight
+        val c2 = if (isDark) EmeraldMintDark else EmeraldMintLight
+        return Brush.horizontalGradient(colors = listOf(c1, c2, c1.copy(alpha = 0.7f)))
     }
 
     @Composable
     fun waifuRingBrush(isDark: Boolean = LocalIsDarkTheme.current): Brush {
-        val rose = if (isDark) SakuraRoseDark else SakuraRoseLight
-        val cyan = if (isDark) AcademyCyanDark else AcademyCyanLight
-        return Brush.linearGradient(colors = listOf(rose, cyan))
+        val lime = if (isDark) AcademyLimeDark else AcademyLimeLight
+        val emerald = if (isDark) EmeraldMintDark else EmeraldMintLight
+        return Brush.linearGradient(colors = listOf(lime, emerald))
     }
 
     @Composable
     fun glassBorderColor(isDark: Boolean = LocalIsDarkTheme.current): Color {
-        return if (isDark) Color(0xFF2B3A5C) else Color(0xFFDCD3C6)
+        return if (isDark) Color(0x2BFFFFFF) else Color(0xFFD2DFD5)
+    }
+
+    @Composable
+    fun glassCardSurface(isDark: Boolean = LocalIsDarkTheme.current): Color {
+        return if (isDark) Color(0xCC0D1811) else Color(0xF5FFFFFF)
+    }
+
+    @Composable
+    fun glassElevatedSurface(isDark: Boolean = LocalIsDarkTheme.current): Color {
+        return if (isDark) Color(0xE0132219) else Color(0xFFFFFFFF)
+    }
+
+    @Composable
+    fun glassCircleContainer(isDark: Boolean = LocalIsDarkTheme.current): Color {
+        return if (isDark) Color(0x26FFFFFF) else Color(0xD9FFFFFF)
+    }
+
+    @Composable
+    fun sheetCardSurface(isDark: Boolean = LocalIsDarkTheme.current): Color {
+        return if (isDark) Color(0xFF0E1812) else Color(0xFFFFFFFF)
+    }
+
+    @Composable
+    fun bentoTileSurface(isDark: Boolean = LocalIsDarkTheme.current): Color {
+        return if (isDark) Color(0xCC111E16) else Color(0xF5F7FBF8)
     }
 
     @Composable
     fun navBarContainer(isDark: Boolean = LocalIsDarkTheme.current): Color {
-        return if (isDark) Color(0xF2101626) else Color(0xF5FFFFFF)
+        return if (isDark) Color(0xF50B130E) else Color(0xF7FFFFFF)
     }
 }
 
@@ -142,10 +193,10 @@ data class SubjectAccentOption(
 object SubjectAccents {
     val options = listOf(
         SubjectAccentOption("blue", "Blue", Color(0xFF0284C7), Color(0xFF38BDF8)),
-        SubjectAccentOption("emerald", "Emerald", Color(0xFF059669), Color(0xFF34D399)),
+        SubjectAccentOption("emerald", "Emerald", Color(0xFF159922), Color(0xFF53F53B)),
         SubjectAccentOption("indigo", "Indigo", Color(0xFF4F46E5), Color(0xFF818CF8)),
         SubjectAccentOption("amber", "Amber", Color(0xFFD97706), Color(0xFFFBBF24)),
-        SubjectAccentOption("teal", "Teal", Color(0xFF0E7490), Color(0xFF22D3EE)),
+        SubjectAccentOption("teal", "Teal", Color(0xFF0D9488), Color(0xFF34D399)),
         SubjectAccentOption("rose", "Rose", Color(0xFFE11D48), Color(0xFFFB7185))
     )
 

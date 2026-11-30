@@ -31,8 +31,8 @@ class UserPreferences(private val context: Context) {
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
-        val raw = prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name
-        runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.SYSTEM)
+        val raw = prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name
+        runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.DARK)
     }
 
     val geminiApiKey: Flow<String> = context.dataStore.data.map { prefs ->

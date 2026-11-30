@@ -69,6 +69,7 @@ import com.example.ui.components.MissionEditorDialog
 import com.example.ui.components.SmoothProgressBar
 import com.example.ui.components.formatPercent
 import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.tabularMono
 
 private enum class MissionFilterTab(val label: String) {
@@ -310,13 +311,20 @@ private fun MissionDetailCard(
         else -> MaterialTheme.colorScheme.primary
     }
 
+    val isDark = LocalIsDarkTheme.current
+    val stripeBrush = remember(progressColor) {
+        Brush.verticalGradient(
+            colors = listOf(progressColor, progressColor.copy(alpha = 0.35f))
+        )
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("mission_card_${summary.mission.id}"),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Row(
             modifier = Modifier
@@ -327,11 +335,7 @@ private fun MissionDetailCard(
                 modifier = Modifier
                     .width(4.dp)
                     .fillMaxHeight()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(progressColor, progressColor.copy(alpha = 0.35f))
-                        )
-                    )
+                    .background(stripeBrush)
             )
             Column(
                 modifier = Modifier
@@ -431,8 +435,9 @@ private fun MissionDetailCard(
 
                 // Target Tracking Summary (Completed vs Missed Targets)
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    shape = MaterialTheme.shapes.small,
+                    color = AcademyColors.glassElevatedSurface(isDark),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(

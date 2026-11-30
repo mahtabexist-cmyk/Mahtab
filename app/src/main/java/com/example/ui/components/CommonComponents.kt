@@ -48,6 +48,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,19 +85,48 @@ fun formatPercent(value: Float): String {
 }
 
 @Composable
+fun CircularGlassIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = AcademyColors.glassCircleContainer(),
+    iconTint: Color = MaterialTheme.colorScheme.onSurface
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = containerColor,
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor()),
+        modifier = modifier
+            .size(44.dp)
+            .minimumInteractiveComponentSize()
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
 fun HeroBannerScrimCard(
     @DrawableRes imageRes: Int,
     contentDescription: String?,
     modifier: Modifier = Modifier,
     borderColor: Color = AcademyColors.glassBorderColor(),
-    shape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.large,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(24.dp),
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
-        color = Color(0xFF101626),
+        color = Color(0xFF0B140E),
         border = BorderStroke(1.dp, borderColor),
         tonalElevation = 2.dp
     ) {
@@ -180,9 +210,11 @@ fun SmoothProgressBar(
         animationSpec = tween(durationMillis = 260),
         label = "progress_bar"
     )
-    val fillBrush = Brush.horizontalGradient(
-        colors = listOf(color, secondaryColor)
-    )
+    val fillBrush = remember(color, secondaryColor) {
+        Brush.horizontalGradient(
+            colors = listOf(color, secondaryColor)
+        )
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -209,47 +241,48 @@ fun StatTile(
     icon: ImageVector? = null,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsDarkTheme.current
     Surface(
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.bentoTileSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(accentColor, accentColor.copy(alpha = 0.15f))
-                        )
-                    )
-            )
-            Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (icon != null) {
+                if (icon != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.14f))
+                            .border(1.dp, accentColor.copy(alpha = 0.28f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
                             tint = accentColor,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = value,
                     style = MaterialTheme.typography.headlineMedium.tabularMono(),
@@ -278,19 +311,22 @@ fun SubjectProgressCard(
 ) {
     val isDark = LocalIsDarkTheme.current
     val accent = SubjectAccents.colorFor(summary.subject.colorKey, isDark)
-    val accentStripe = Brush.verticalGradient(
-        colors = listOf(accent, accent.copy(alpha = 0.45f))
-    )
+    val accentStripe = remember(accent) {
+        Brush.verticalGradient(
+            colors = listOf(accent, accent.copy(alpha = 0.45f))
+        )
+    }
+    val cardShape = RoundedCornerShape(20.dp)
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("subject_card_${summary.subject.name}")
-            .clip(MaterialTheme.shapes.medium)
+            .clip(cardShape)
             .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = cardShape,
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Row(
             modifier = Modifier
@@ -403,11 +439,12 @@ fun ChapterItemRow(
     onDelete: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsDarkTheme.current
     val containerColor by animateColorAsState(
         targetValue = if (chapter.isCompleted) {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            AcademyColors.glassElevatedSurface(isDark).copy(alpha = 0.72f)
         } else {
-            MaterialTheme.colorScheme.surface
+            AcademyColors.glassCardSurface(isDark)
         },
         animationSpec = tween(durationMillis = 200),
         label = "chapter_row_bg"
@@ -420,19 +457,20 @@ fun ChapterItemRow(
         ),
         label = "chapter_check_scale"
     )
+    val rowShape = RoundedCornerShape(16.dp)
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
+            .clip(rowShape)
             .clickable { onToggle(!chapter.isCompleted) }
             .testTag("chapter_row_${chapter.id}"),
-        shape = MaterialTheme.shapes.small,
+        shape = rowShape,
         color = containerColor,
         border = BorderStroke(
             width = 1.dp,
-            color = if (chapter.isCompleted) accentColor.copy(alpha = 0.4f)
-            else MaterialTheme.colorScheme.outlineVariant
+            color = if (chapter.isCompleted) accentColor.copy(alpha = 0.45f)
+            else AcademyColors.glassBorderColor(isDark)
         )
     ) {
         Row(
@@ -537,11 +575,12 @@ fun EmptyStateCard(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsDarkTheme.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(22.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier

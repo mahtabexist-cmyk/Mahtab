@@ -11,6 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -23,6 +26,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Book
@@ -75,8 +81,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.draw.clip
 import com.example.ai.configureAppCheck
 import com.example.notifications.RevisionReminderScheduler
+import com.example.ui.components.AppIntroTourDialog
+import com.example.ui.components.LaunchSplashOverlay
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FocusWatchScreen
 import com.example.ui.screens.MentorScreen
@@ -164,15 +174,6 @@ fun HscMissionApp(
     viewModel: StudyViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val timerState by viewModel.timerState.collectAsStateWithLifecycle()
-    val refreshingCourseId by viewModel.refreshingCourseId.collectAsStateWithLifecycle()
-    val mentorMessages by viewModel.mentorMessages.collectAsStateWithLifecycle()
-    val mentorConversations by viewModel.mentorConversations.collectAsStateWithLifecycle()
-    val activeConversation by viewModel.activeConversation.collectAsStateWithLifecycle()
-    val mentorMemories by viewModel.mentorMemories.collectAsStateWithLifecycle()
-    val mentorUiState by viewModel.mentorUiState.collectAsStateWithLifecycle()
-    val keyVerificationState by viewModel.geminiKeyVerification.collectAsStateWithLifecycle()
-    val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -182,6 +183,8 @@ fun HscMissionApp(
 
     var selectedSubjectId by rememberSaveable { mutableStateOf<Long?>(null) }
     var openMissionCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var showLaunchSplash by rememberSaveable { mutableStateOf(true) }
+    var showIntroTour by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -254,64 +257,85 @@ fun HscMissionApp(
     }
 
     HscMissionTheme(themeMode = uiState.themeMode) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isDark = LocalIsDarkTheme.current
+        if (showIntroTour) {
+            AppIntroTourDialog(onDismiss = { showIntroTour = false })
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(AcademyColors.backdropBrush(isDark))
+        ) {
             val showChrome = currentRoute != AppRoutes.MENTOR && currentRoute != AppRoutes.WATCH
             val useNavRail = showChrome && maxWidth >= 600.dp
 
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
-                containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
+                containerColor = Color.Transparent,
+                contentWindowInsets = if (showChrome) WindowInsets.safeDrawing else WindowInsets(0),
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
                     if (showChrome && !useNavRail) {
-                        val isDark = LocalIsDarkTheme.current
-                        Surface(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(24.dp),
-                            color = AcademyColors.navBarContainer(isDark),
-                            tonalElevation = 4.dp,
-                            shadowElevation = 8.dp,
-                            border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
+                                .padding(horizontal = 18.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            NavigationBar(
-                                modifier = Modifier.height(64.dp),
-                                containerColor = Color.Transparent,
-                                windowInsets = WindowInsets(0),
-                                tonalElevation = 0.dp
+                            Surface(
+                                modifier = Modifier
+                                    .widthIn(max = 420.dp)
+                                    .fillMaxWidth(),
+                                shape = RoundedCornerShape(34.dp),
+                                color = AcademyColors.navBarContainer(isDark),
+                                tonalElevation = 4.dp,
+                                shadowElevation = 10.dp,
+                                border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
                             ) {
-                                navTabs.forEach { tab ->
-                                    val selected = currentRoute == tab.route
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { navigateToTab(tab.route) },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                contentDescription = tab.label
-                                            )
-                                        },
-                                        label = {
-                                            Text(
-                                                text = tab.label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        modifier = Modifier.testTag("nav_${tab.route}")
-                                    )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    navTabs.forEach { tab ->
+                                        val selected = currentRoute == tab.route
+                                        val pillColor = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                                        }
+                                        val iconTint = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                        Surface(
+                                            onClick = { navigateToTab(tab.route) },
+                                            shape = CircleShape,
+                                            color = pillColor,
+                                            border = if (selected) null else BorderStroke(
+                                                1.dp,
+                                                AcademyColors.glassBorderColor(isDark)
+                                            ),
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("nav_${tab.route}")
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                    contentDescription = tab.label,
+                                                    tint = iconTint,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -378,6 +402,10 @@ fun HscMissionApp(
                             modifier = Modifier.weight(1f)
                         ) {
                             composable(AppRoutes.DASHBOARD) {
+                                val studyVideosCount = remember(uiState.studyVideos) { uiState.studyVideos.size }
+                                val unwatchedVideosCount = remember(uiState.studyVideos) {
+                                    uiState.studyVideos.count { !it.isWatched }
+                                }
                                 DashboardScreen(
                                     dashboard = uiState.dashboard,
                                     routine = uiState.routine,
@@ -430,8 +458,8 @@ fun HscMissionApp(
                                             launchSingleTop = true
                                         }
                                     },
-                                    studyVideosCount = uiState.studyVideos.size,
-                                    unwatchedVideosCount = uiState.studyVideos.count { !it.isWatched },
+                                    studyVideosCount = studyVideosCount,
+                                    unwatchedVideosCount = unwatchedVideosCount,
                                     onOpenWatch = {
                                         navController.navigate(AppRoutes.WATCH) {
                                             launchSingleTop = true
@@ -444,7 +472,8 @@ fun HscMissionApp(
                                     },
                                     onCompleteDueRevision = { revId ->
                                         viewModel.completeRevisionTask(revId)
-                                    }
+                                    },
+                                    onOpenIntroTour = { showIntroTour = true }
                                 )
                             }
 
@@ -515,6 +544,7 @@ fun HscMissionApp(
                             }
 
                             composable(AppRoutes.STUDY_LAB) {
+                                val timerState by viewModel.timerState.collectAsStateWithLifecycle()
                                 StudyLabScreen(
                                     routine = uiState.routine,
                                     studyLab = uiState.studyLab,
@@ -568,6 +598,8 @@ fun HscMissionApp(
                             }
 
                             composable(AppRoutes.SETTINGS) {
+                                val keyVerificationState by viewModel.geminiKeyVerification.collectAsStateWithLifecycle()
+                                val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
                                 SettingsScreen(
                                     themeMode = uiState.themeMode,
                                     examSettings = uiState.examSettings,
@@ -611,11 +643,18 @@ fun HscMissionApp(
                                     onSetRevisionReminderTime = { h, m ->
                                         viewModel.setRevisionReminder(enabled = true, hour = h, minute = m)
                                     },
-                                    onTestRevisionNotification = { viewModel.sendTestRevisionNotification() }
+                                    onTestRevisionNotification = { viewModel.sendTestRevisionNotification() },
+                                    onOpenIntroTour = { showIntroTour = true }
                                 )
                             }
 
                             composable(AppRoutes.MENTOR) {
+                                val mentorMessages by viewModel.mentorMessages.collectAsStateWithLifecycle()
+                                val mentorConversations by viewModel.mentorConversations.collectAsStateWithLifecycle()
+                                val activeConversation by viewModel.activeConversation.collectAsStateWithLifecycle()
+                                val mentorMemories by viewModel.mentorMemories.collectAsStateWithLifecycle()
+                                val mentorUiState by viewModel.mentorUiState.collectAsStateWithLifecycle()
+                                val keyVerificationState by viewModel.geminiKeyVerification.collectAsStateWithLifecycle()
                                 MentorScreen(
                                     uiState = uiState,
                                     messages = mentorMessages,
@@ -669,6 +708,8 @@ fun HscMissionApp(
                             }
 
                             composable(AppRoutes.WATCH) {
+                                val refreshingCourseId by viewModel.refreshingCourseId.collectAsStateWithLifecycle()
+                                val watchPlaybackPositions by viewModel.watchPlaybackPositions.collectAsStateWithLifecycle()
                                 FocusWatchScreen(
                                     videos = uiState.studyVideos,
                                     episodesByCourse = uiState.playlistEpisodesByCourse,
@@ -698,7 +739,7 @@ fun HscMissionApp(
                                         }
                                     },
                                     initialCourseId = uiState.lastWatchCourseId,
-                                    playbackPositions = uiState.watchPlaybackPositions,
+                                    playbackPositions = watchPlaybackPositions,
                                     onActiveCourseChanged = { courseId ->
                                         viewModel.setActiveWatchCourseId(courseId)
                                     },
@@ -714,6 +755,11 @@ fun HscMissionApp(
                     }
                 }
             }
+
+            LaunchSplashOverlay(
+                visible = showLaunchSplash,
+                onFinished = { showLaunchSplash = false }
+            )
         }
     }
 }

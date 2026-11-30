@@ -1614,23 +1614,53 @@ class ExampleRobolectricTest {
 
         val controller = com.example.watch.WatchAudioBoostController(context, this)
         controller.requestPlaybackFocus()
+        controller.setProfile(com.example.watch.SoundBoostProfile.VOICE_CLARITY)
         controller.applyBoostPercent(150)
+        controller.setProfile(com.example.watch.SoundBoostProfile.SMOOTH_WARM)
         controller.applyBoostPercent(100)
         controller.abandonPlaybackFocus()
         controller.release()
+
+        assertEquals(0f, com.example.watch.WatchAudioBoostController.calculateDynamicsGainDb(100), 0.001f)
+        assertTrue(com.example.watch.WatchAudioBoostController.calculateDynamicsGainDb(150) in 5f..8f)
+        assertEquals(
+            com.example.watch.WatchAudioBoostController.MAX_DYNAMICS_GAIN_DB,
+            com.example.watch.WatchAudioBoostController.calculateDynamicsGainDb(200),
+            0.001f
+        )
+        val voiceEq = com.example.watch.WatchAudioBoostController.calculateProfileEqGainsDb(
+            com.example.watch.SoundBoostProfile.VOICE_CLARITY,
+            1.0f
+        )
+        val warmEq = com.example.watch.WatchAudioBoostController.calculateProfileEqGainsDb(
+            com.example.watch.SoundBoostProfile.SMOOTH_WARM,
+            1.0f
+        )
+        val pureEq = com.example.watch.WatchAudioBoostController.calculateProfileEqGainsDb(
+            com.example.watch.SoundBoostProfile.PURE_GAIN,
+            1.0f
+        )
+        assertTrue(voiceEq[4] > voiceEq[0])
+        assertTrue(warmEq[0] > 0f)
+        assertTrue(pureEq.all { it == 0f })
     }
 
     @Test
-    fun `youtube player theater HTML and browser shim prevent redundant speed jitter and seek resets`() {
+    fun `youtube player theater HTML and browser shim inject full-viewport theater CSS, unmute safely, and avoid distortion hooks`() {
         val link = YouTubeUrlParser.parse("https://www.youtube.com/watch?v=dQw4w9WgXcQ")!!
         val theaterHtml = link.buildTheaterPlayerHtml(episodeVideoId = "dQw4w9WgXcQ", initialSpeed = 1.25f, startSeconds = 40)
         assertTrue(theaterHtml.contains("Math.abs(cur - rate) > 0.01"))
         assertTrue(theaterHtml.contains("window.HscPlayerBridge.onPlayerReady()"))
+        assertTrue(theaterHtml.contains("#yt-player-host iframe"))
         assertFalse(theaterHtml.contains("createMediaElementSource"))
 
         val shimJs = link.buildInAppBrowserShimJs(episodeVideoId = "dQw4w9WgXcQ", initialSpeed = 1.25f, startSeconds = 40)
         assertTrue(shimJs.contains("window.__hscShimInitVideoId"))
         assertTrue(shimJs.contains("applyBrowserSpeedIfNeeded"))
+        assertTrue(shimJs.contains("hsc-theater-css"))
+        assertTrue(shimJs.contains("ytm-mobile-topbar-renderer"))
+        assertTrue(shimJs.contains("object-fit: contain"))
+        assertTrue(shimJs.contains("unmuteSafely"))
         assertFalse(shimJs.contains("createMediaElementSource"))
     }
 
@@ -1725,10 +1755,11 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        // Portrait Sound Boost preset chips
+        // Portrait Sound Boost preset chips & DSP profile selector
         composeTestRule.onNodeWithTag("watch_sound_boost_toggle").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("watch_sound_boost_preset_150").performClick()
+        composeTestRule.onNodeWithTag("watch_sound_profile_smooth_warm").performClick()
         composeTestRule.waitForIdle()
         assertEquals(150, currentBoost)
 
@@ -1773,6 +1804,8 @@ class ExampleRobolectricTest {
 
         // Dashboard Neo-Tokyo hero & Focus Watch card
         composeTestRule.onNodeWithTag("open_focus_watch_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dashboard_list")
+            .performScrollToNode(hasTestTag("active_routine_day_card"))
         composeTestRule.onNodeWithTag("active_routine_day_card").assertIsDisplayed()
 
         // Navigate across Study Lab & verify Hero Banner + Focus Timer Clock
@@ -1791,9 +1824,57 @@ class ExampleRobolectricTest {
         // Open WAIFU AI Mentor intro card
         composeTestRule.onNodeWithTag("nav_dashboard").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dashboard_list")
+            .performScrollToNode(hasTestTag("open_anas_pir_button"))
         composeTestRule.onNodeWithTag("open_anas_pir_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("mentor_empty_intro_card").assertIsDisplayed()
     }
+
+    @Test
+    fun `playlist fetcher extracts JSON_parse escaped payload and parses more than 15 lectures cleanly`() {
+        val itemsJson = (1..25).joinToString(",") { idx ->
+            """{"playlistVideoRenderer":{"videoId":"vid_$idx","title":{"runs":[{"text":"Lecture $idx's Vector Note"}]},"lengthText":{"simpleText":"${10 + idx}:00"}}}"""
+        }
+        val rawInitialDataJson =
+            """{"metadata":{"playlistMetadataRenderer":{"title":"Physics Full Course"}},"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"playlistVideoListRenderer":{"contents":[$itemsJson,{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"NEXT_PAGE_TOKEN_26"}}}}]}}]}}]}}}}]}}}"""
+
+        val jsEscaped = rawInitialDataJson
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+        val mobileHtml = "<script>var ytInitialData = JSON.parse('$jsEscaped');</script>"
+
+        val extractedJson = com.example.watch.YouTubePlaylistFetcher.extractJsonFromHtml(mobileHtml)
+        assertNotNull(extractedJson)
+        val parsed = com.example.watch.YouTubePlaylistFetcher.parsePlaylistJsonPage(extractedJson!!)
+        assertEquals(25, parsed.episodes.size)
+        assertEquals("Physics Full Course", parsed.playlistTitle)
+        assertEquals("Lecture 1's Vector Note", parsed.episodes.first().title)
+        assertEquals("vid_25", parsed.episodes.last().videoId)
+        assertEquals("NEXT_PAGE_TOKEN_26", parsed.continuationToken)
+    }
+
+    @Test
+    fun `youtube theater browser shim supports fit-cover toggle, seekbar bridge, and non-blocking unmute`() {
+        val link = YouTubeUrlParser.parse("https://www.youtube.com/watch?v=vec12345")!!
+        val shimJs = link.buildInAppBrowserShimJs(
+            episodeVideoId = "vec12345",
+            initialSpeed = 1.0f,
+            startSeconds = 15
+        )
+        assertTrue(shimJs.contains("hsc-fit-cover"))
+        assertTrue(shimJs.contains("window.hscSetFitMode"))
+        assertTrue(shimJs.contains("window.hscSeekTo"))
+        assertTrue(shimJs.contains("window.hscGetDuration"))
+        assertTrue(shimJs.contains("onPlaybackProgress"))
+        assertTrue(shimJs.contains("opacity: 0"))
+        assertTrue(shimJs.contains("clearInlineVideoBounds"))
+
+        val controller = com.example.watch.WatchAudioBoostController(context, kotlinx.coroutines.test.TestScope())
+        controller.applyBoostPercent(175, immediate = true)
+        controller.applyBoostPercent(100, immediate = true)
+        controller.release()
+    }
 }
+
 

@@ -25,12 +25,15 @@ object MentorMemoryManager {
 
     private val WEAKNESS_TRIGGERS = listOf(
         "weak", "hard", "difficult", "struggl", "problem", "confused", "forget", "can't understand",
-        "cant understand", "don't get", "dont get", "দুর্বল", "কঠিন", "ভয়", "ভয়", "পারি না", "বুঝি না", "ভুলে যাই", "সমস্যা", "আটকে"
+        "cant understand", "don't get", "dont get", "parina", "pari na", "bujhina", "bujhi na",
+        "kothin", "pereshan", "somossa", "shomossa", "chap", "baki", "weak in",
+        "দুর্বল", "কঠিন", "ভয়", "ভয়", "পারি না", "বুঝি না", "ভুলে যাই", "ভুলে যাচ্ছি", "মনে থাকে না", "সমস্যা", "আটকে"
     )
 
     private val GOAL_TRIGGERS = listOf(
         "goal", "target", "aim", "dream", "buet", "medical", "dmc", "ckruet", "sust", "du ",
-        "dhaka university", "varsity", "engineering", "gpa 5", "a+", "hsc 202", "টার্গেট", "লক্ষ্য", "স্বপ্ন", "মেডিকেল", "বুয়েট", "ঢাবি", "ইঞ্জিনিয়ারিং"
+        "dhaka university", "varsity", "college", "ssc", "engineering", "gpa 5", "a+", "hsc 202",
+        "টার্গেট", "লক্ষ্য", "স্বপ্ন", "মেডিকেল", "বুয়েট", "ঢাবি", "ইঞ্জিনিয়ারিং", "কলেজ"
     )
 
     private val PREFERENCE_TRIGGERS = listOf(
@@ -40,8 +43,36 @@ object MentorMemoryManager {
 
     private val PLAN_TRIGGERS = listOf(
         "today i will", "from today", "my plan", "schedule", "routine", "i'll study", "i will finish",
-        "আজকে পড়ব", "আজ শেষ করব", "রুটিন", "প্ল্যান", "সিদ্ধান্ত", "শুরু করব", "কমপ্লিট করব"
+        "ajke porbo", "aj sesh korbo", "kalke", "plan korchi",
+        "আজকে পড়ব", "আজ শেষ করব", "কালকে", "রুটিন", "প্ল্যান", "সিদ্ধান্ত", "শুরু করব", "কমপ্লিট করব", "নিয়ে বসবো"
     )
+
+    private val IDENTITY_TRIGGERS = listOf(
+        "আমার নাম", "amr nam", "amar nam", "amar name", "my name is", "call me "
+    )
+
+    private val STOP_WORDS = setOf(
+        "i", "am", "is", "are", "the", "a", "an", "in", "on", "of", "to", "for", "and", "or",
+        "with", "very", "too", "my", "me", "this", "that", "it", "weak", "hard", "difficult",
+        "problem", "confused", "study", "plan", "today", "will", "finish", "chapter", "topic",
+        "ami", "amar", "amr", "ar", "ta", "te", "er", "kothin", "parina", "bujhina", "khub",
+        "আমি", "আমার", "খুব", "একটু", "এটা", "ওটা", "অধ্যায়", "নিয়ে", "করে", "থেকে", "যায়"
+    )
+
+    private fun topicSlug(prompt: String): String {
+        val tokens = prompt
+            .lowercase()
+            .replace(Regex("[^\\p{L}\\p{Nd}\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 2 && it !in STOP_WORDS }
+            .distinct()
+            .take(3)
+        val joined = tokens.joinToString("_")
+            .replace(Regex("[^a-z0-9_]"), "")
+            .trim('_')
+        val hashSuffix = prompt.lowercase().trim().hashCode().toUInt().toString(16).take(4)
+        return if (joined.isNotBlank()) "${joined.take(24)}_$hashSuffix" else hashSuffix
+    }
 
     fun extractCandidateMemories(
         userPrompt: String,
@@ -56,11 +87,22 @@ object MentorMemoryManager {
             .filter { (_, keywords) -> keywords.any { lower.contains(it) } }
             .map { it.key }
 
+        if (IDENTITY_TRIGGERS.any { lower.contains(it) }) {
+            val snippet = cleanPrompt.replace("\n", " ").take(120)
+            out["student_identity_name"] = ExtractedMemoryCandidate(
+                category = MemoryCategory.PREFERENCE,
+                memoryKey = "student_identity_name",
+                content = "Student identity/name note: $snippet",
+                importance = 5
+            )
+        }
+
         if (GOAL_TRIGGERS.any { lower.contains(it) }) {
             val targetSnippet = cleanPrompt.replace("\n", " ").take(160)
-            out["goal_academic_target"] = ExtractedMemoryCandidate(
+            val key = "goal_${topicSlug(cleanPrompt)}".take(80)
+            out[key] = ExtractedMemoryCandidate(
                 category = MemoryCategory.GOAL,
-                memoryKey = "goal_academic_target",
+                memoryKey = key,
                 content = "Student stated target/goal: $targetSnippet",
                 importance = 5
             )
@@ -68,7 +110,7 @@ object MentorMemoryManager {
 
         if (WEAKNESS_TRIGGERS.any { lower.contains(it) }) {
             val subjectPart = detectedSubjects.firstOrNull() ?: "general"
-            val key = "weakness_$subjectPart"
+            val key = "weakness_${subjectPart}_${topicSlug(cleanPrompt)}".take(80)
             val snippet = cleanPrompt.replace("\n", " ").take(160)
             out[key] = ExtractedMemoryCandidate(
                 category = MemoryCategory.WEAKNESS,
@@ -96,7 +138,7 @@ object MentorMemoryManager {
 
         if (PLAN_TRIGGERS.any { lower.contains(it) }) {
             val subjectPart = detectedSubjects.firstOrNull() ?: "study"
-            val key = "plan_$subjectPart"
+            val key = "plan_${subjectPart}_${topicSlug(cleanPrompt)}".take(80)
             out[key] = ExtractedMemoryCandidate(
                 category = MemoryCategory.STUDY_PLAN,
                 memoryKey = key,
@@ -105,8 +147,8 @@ object MentorMemoryManager {
             )
         }
 
-        // Capture explicit "remember that ..." / "মনে রাখো ..." instructions
-        if (lower.contains("remember that") || lower.contains("remember:") || lower.contains("মনে রাখ")) {
+        // Capture explicit "remember that ..." / "মনে রাখো ..." / "mone rekho" instructions
+        if (lower.contains("remember that") || lower.contains("remember:") || lower.contains("মনে রাখ") || lower.contains("mone rakh") || lower.contains("mone rekh")) {
             val key = "note_${cleanPrompt.lowercase().hashCode().toUInt()}"
             out[key] = ExtractedMemoryCandidate(
                 category = MemoryCategory.DECISION,
@@ -116,12 +158,11 @@ object MentorMemoryManager {
             )
         }
 
-        // If assistant gave a specific study order and user had an academic question on a detected subject,
-        // avoid cluttering memories with trivial chit-chat. Keep only genuine academic weakness/plan signals.
+        // Keep genuine academic question topics without overwriting unrelated topics in the same subject.
         if (out.isEmpty() && detectedSubjects.isNotEmpty() && cleanPrompt.contains("?") && assistantReply.isNotBlank()) {
             val sub = detectedSubjects.first()
             if (cleanPrompt.length >= 25) {
-                val key = "academic_focus_$sub"
+                val key = "academic_focus_${sub}_${topicSlug(cleanPrompt)}".take(80)
                 out[key] = ExtractedMemoryCandidate(
                     category = MemoryCategory.ACADEMIC_NOTE,
                     memoryKey = key,
@@ -154,10 +195,9 @@ object MentorMemoryManager {
         if (sliceToFold.isEmpty()) return null
 
         val newBullets = sliceToFold
-            .takeLast(8)
             .map { msg ->
                 val speaker = if (msg.isFromUser) "Student" else "Mentor"
-                val snippet = msg.text.replace("\n", " ").trim().take(90)
+                val snippet = msg.text.replace("\n", " ").trim().take(100)
                 "- $speaker: $snippet"
             }
 
@@ -168,19 +208,19 @@ object MentorMemoryManager {
             newBullets.forEach { appendLine(it) }
         }.trim()
 
-        // Keep summary bounded to ~750 chars by keeping the newest lines
+        // Keep summary bounded to ~1000 chars by keeping the newest lines
         val lines = combined.lines().filter { it.isNotBlank() }
         val bounded = buildString {
             for (line in lines.asReversed()) {
                 val candidate = if (isEmpty()) line else "$line\n$this"
-                if (candidate.length <= 750) {
+                if (candidate.length <= 1000) {
                     clear()
                     append(candidate)
                 } else {
                     break
                 }
             }
-        }.trim().ifBlank { combined.takeLast(750) }
+        }.trim().ifBlank { combined.takeLast(1000) }
 
         return bounded to olderSliceEnd
     }
@@ -191,7 +231,7 @@ object MentorMemoryManager {
     ): String {
         val topMemories = memories
             .sortedWith(compareByDescending<MentorMemoryEntity> { it.importance }.thenByDescending { it.updatedAtTimestamp })
-            .take(10)
+            .take(15)
 
         if (topMemories.isEmpty() && conversationSummary.isBlank()) return ""
 

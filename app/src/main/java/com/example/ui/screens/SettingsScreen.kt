@@ -6,6 +6,8 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
@@ -63,12 +67,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.ai.GeminiModelConfig
 import com.example.data.local.BackupPayload
 import com.example.data.local.ExamSettingsEntity
@@ -82,6 +90,7 @@ import com.example.ui.components.StudyDatePickerDialog
 import com.example.ui.state.CloudSyncUiState
 import com.example.ui.state.GeminiKeyVerificationState
 import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.tabularMono
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -119,6 +128,7 @@ fun SettingsScreen(
     onToggleRevisionReminder: (Boolean) -> Unit = {},
     onSetRevisionReminderTime: (Int, Int) -> Unit = { _, _ -> },
     onTestRevisionNotification: () -> Unit = {},
+    onOpenIntroTour: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -327,13 +337,14 @@ fun SettingsScreen(
 
             // Google Account & Offline-First Cloud Sync Card
             item {
+                val isDark = LocalIsDarkTheme.current
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("settings_cloud_sync_card"),
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
+                    shape = RoundedCornerShape(20.dp),
+                    color = AcademyColors.glassCardSurface(isDark),
+                    border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -858,17 +869,44 @@ fun SettingsScreen(
                 }
             }
 
-            // Usage & Offline Guide Card
+            // App Intro & Usage Guide Card
             item {
-                SettingsSectionCard(title = "Offline & Usage Guide", icon = Icons.Outlined.Info) {
-                    Text(
-                        text = "• Works 100% offline with local Room SQLite storage.\n" +
-                            "• Toggle any chapter in Subjects or Missions to update overall, paper-wise, and mission progress instantly.\n" +
-                            "• Set your HSC Exam Date to monitor remaining days and required daily chapter pace.\n" +
-                            "• Export a JSON backup periodically so you can safely transfer or recover your study records.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                SettingsSectionCard(title = "HSC Mission Guide", icon = Icons.Outlined.Info) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_hsc_logo_art),
+                            contentDescription = "HSC Mission Logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, AcademyColors.glassBorderColor(), RoundedCornerShape(14.dp))
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "HSC Mission · Dream Big Study Hard",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Works 100% offline with Room SQLite + optional Google Cloud Sync.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenIntroTour,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_replay_intro_button")
+                    ) {
+                        Text("Replay App Intro Tour")
+                    }
                 }
             }
 
@@ -883,11 +921,12 @@ private fun SettingsSectionCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     content: @Composable () -> Unit
 ) {
+    val isDark = LocalIsDarkTheme.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

@@ -60,6 +60,7 @@ import com.example.domain.ProgressionBucket
 import com.example.domain.ProgressionTimeframe
 import com.example.domain.StudyReportSummary
 import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.tabularMono
 import kotlinx.coroutines.launch
 
@@ -87,13 +88,15 @@ fun ProgressionReportCard(
     }
     val selectedBucket: ProgressionBucket? = buckets.getOrNull(selectedBarIndex)
 
+    val isDark = LocalIsDarkTheme.current
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("progression_report_card"),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

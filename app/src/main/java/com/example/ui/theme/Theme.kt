@@ -13,14 +13,14 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.ThemeMode
 
 private val DarkColorScheme = darkColorScheme(
-    primary = AcademyCyanDark,
-    onPrimary = AcademyOnCyanDark,
-    primaryContainer = AcademyCyanContainerDark,
-    onPrimaryContainer = AcademyOnCyanContainerDark,
-    secondary = SakuraRoseDark,
-    onSecondary = SakuraOnRoseDark,
-    secondaryContainer = SakuraRoseContainerDark,
-    onSecondaryContainer = SakuraOnRoseContainerDark,
+    primary = AcademyLimeDark,
+    onPrimary = AcademyOnLimeDark,
+    primaryContainer = AcademyLimeContainerDark,
+    onPrimaryContainer = AcademyOnLimeContainerDark,
+    secondary = EmeraldMintDark,
+    onSecondary = EmeraldOnMintDark,
+    secondaryContainer = EmeraldMintContainerDark,
+    onSecondaryContainer = EmeraldOnMintContainerDark,
     tertiary = LanternGoldDark,
     onTertiary = LanternOnGoldDark,
     tertiaryContainer = LanternGoldContainerDark,
@@ -40,14 +40,14 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = AcademyCyanLight,
-    onPrimary = AcademyOnCyanLight,
-    primaryContainer = AcademyCyanContainerLight,
-    onPrimaryContainer = AcademyOnCyanContainerLight,
-    secondary = SakuraRoseLight,
-    onSecondary = SakuraOnRoseLight,
-    secondaryContainer = SakuraRoseContainerLight,
-    onSecondaryContainer = SakuraOnRoseContainerLight,
+    primary = AcademyLimeLight,
+    onPrimary = AcademyOnLimeLight,
+    primaryContainer = AcademyLimeContainerLight,
+    onPrimaryContainer = AcademyOnLimeContainerLight,
+    secondary = EmeraldMintLight,
+    onSecondary = EmeraldOnMintLight,
+    secondaryContainer = EmeraldMintContainerLight,
+    onSecondaryContainer = EmeraldOnMintContainerLight,
     tertiary = LanternGoldLight,
     onTertiary = LanternOnGoldLight,
     tertiaryContainer = LanternGoldContainerLight,
@@ -67,16 +67,16 @@ private val LightColorScheme = lightColorScheme(
 )
 
 private val AppShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp)
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp)
 )
 
-val LocalIsDarkTheme = compositionLocalOf { false }
+val LocalIsDarkTheme = compositionLocalOf { true }
 
 @Composable
 fun HscMissionTheme(
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    themeMode: ThemeMode = ThemeMode.DARK,
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {

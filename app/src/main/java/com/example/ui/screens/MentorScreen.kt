@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -278,9 +279,12 @@ fun MentorScreen(
         )
     }
 
+    val isDark = LocalIsDarkTheme.current
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(AcademyColors.backdropBrush(isDark))
+            .navigationBarsPadding()
             .imePadding()
             .testTag("mentor_screen")
     ) {
@@ -363,7 +367,7 @@ fun MentorScreen(
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surface
+                containerColor = Color.Transparent
             )
         )
 
@@ -746,15 +750,19 @@ private fun EmptyMentorIntroCard(
     val d = uiState.dashboard
     val r = uiState.routine
     val isDark = LocalIsDarkTheme.current
-    val cardGradient = Brush.verticalGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.42f else 0.55f),
-            MaterialTheme.colorScheme.surface
+    val secondaryContainerColor = MaterialTheme.colorScheme.secondaryContainer
+    val glassSurfaceColor = AcademyColors.glassCardSurface(isDark)
+    val cardGradient = remember(isDark, secondaryContainerColor, glassSurfaceColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                secondaryContainerColor.copy(alpha = if (isDark) 0.42f else 0.55f),
+                glassSurfaceColor
+            )
         )
-    )
+    }
     Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(22.dp),
+        color = glassSurfaceColor,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
@@ -960,6 +968,7 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(line: String) {
 
 @Composable
 private fun MentorLoadingBubble() {
+    val isDark = LocalIsDarkTheme.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Start
@@ -971,7 +980,7 @@ private fun MentorLoadingBubble() {
                 bottomStart = 4.dp,
                 bottomEnd = 18.dp
             ),
-            color = MaterialTheme.colorScheme.surface,
+            color = AcademyColors.glassCardSurface(isDark),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
         ) {
             Row(

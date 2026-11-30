@@ -170,11 +170,12 @@ fun RoutineExplorerSection(
             item { headerContent() }
 
             // Quick Search, Chapter Jump, Day Jump
-            item {
+            item(key = "routine_search_card") {
+                val isDark = LocalIsDarkTheme.current
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    shape = RoundedCornerShape(20.dp),
+                    color = AcademyColors.glassCardSurface(isDark),
+                    border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -262,11 +263,12 @@ fun RoutineExplorerSection(
             }
 
             if (filteredBlocks.isEmpty()) {
-                item {
+                item(key = "routine_empty_card") {
+                    val isDark = LocalIsDarkTheme.current
                     Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(20.dp),
+                        color = AcademyColors.glassCardSurface(isDark),
+                        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -314,10 +316,12 @@ private fun RoutineChapterBlockCard(
     val endEpoch = StudyCalculations.shiftedEpochDay(
         days.last().dayIndex, routine.routineStartEpochDay, routine.shiftDays
     )
-    val dateRange = if (block.days == 1) {
-        DateUtils.formatBnDate(startEpoch)
-    } else {
-        "${DateUtils.formatBnDate(startEpoch)} – ${DateUtils.formatBnDate(endEpoch)}"
+    val dateRange = remember(startEpoch, endEpoch, block.days) {
+        if (block.days == 1) {
+            DateUtils.formatBnDate(startEpoch)
+        } else {
+            "${DateUtils.formatBnDate(startEpoch)} – ${DateUtils.formatBnDate(endEpoch)}"
+        }
     }
     val completedCount = days.count { routine.dayStatesMap[it.dayIndex]?.isCompleted == true }
     val allDone = completedCount == days.size
@@ -325,12 +329,12 @@ private fun RoutineChapterBlockCard(
     val isDark = LocalIsDarkTheme.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.glassCardSurface(isDark),
         border = BorderStroke(
             width = 1.dp,
             color = if (allDone) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-            else MaterialTheme.colorScheme.outlineVariant
+            else AcademyColors.glassBorderColor(isDark)
         )
     ) {
         Row(
@@ -409,11 +413,13 @@ private fun RoutineChapterBlockCard(
                         val isDone = routine.dayStatesMap[d.dayIndex]?.isCompleted == true
                         val isSelected = d.dayIndex == routine.activeDaySpec.dayIndex
                         val hasExtra = routine.extraMissionsByDay[d.dayIndex]?.isNotEmpty() == true
-                        val dateText = DateUtils.formatBnDate(
-                            StudyCalculations.shiftedEpochDay(
-                                d.dayIndex, routine.routineStartEpochDay, routine.shiftDays
+                        val dateText = remember(d.dayIndex, routine.routineStartEpochDay, routine.shiftDays) {
+                            DateUtils.formatBnDate(
+                                StudyCalculations.shiftedEpochDay(
+                                    d.dayIndex, routine.routineStartEpochDay, routine.shiftDays
+                                )
                             )
-                        )
+                        }
                         val checkScale by animateFloatAsState(
                             targetValue = if (isDone) 1.08f else 1.0f,
                             animationSpec = spring(

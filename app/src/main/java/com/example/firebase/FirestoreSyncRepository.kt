@@ -10,6 +10,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -582,7 +583,7 @@ class FirestoreSyncRepository(private val db: FirebaseFirestore) {
             chunk.forEach { op ->
                 when (op.kind) {
                     BatchOpKind.CREATE -> batch.set(op.ref, op.data)
-                    BatchOpKind.UPDATE -> batch.update(op.ref, op.data)
+                    BatchOpKind.UPDATE -> batch.set(op.ref, op.data, SetOptions.merge())
                     BatchOpKind.DELETE -> batch.delete(op.ref)
                 }
             }

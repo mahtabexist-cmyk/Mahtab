@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,11 +41,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
@@ -61,6 +67,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -68,6 +75,7 @@ import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,15 +92,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -135,6 +146,7 @@ import com.example.ui.components.SmoothProgressBar
 import com.example.ui.theme.AcademyColors
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.tabularMono
+import com.example.watch.SoundBoostProfile
 import com.example.watch.WatchAudioBoostController
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -154,11 +166,24 @@ private val WATCH_SUBJECTS = listOf(
 private val WATCH_FILTERS = listOf("All", "Playlists") + WATCH_SUBJECTS
 private val SPEED_STEPS = listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 
+private fun formatPlaybackTime(totalSeconds: Int): String {
+    val safe = totalSeconds.coerceAtLeast(0)
+    val hrs = safe / 3600
+    val mins = (safe % 3600) / 60
+    val secs = safe % 60
+    return if (hrs > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs)
+    } else {
+        String.format(Locale.US, "%02d:%02d", mins, secs)
+    }
+}
+
 private class HscPlayerJsBridge(
     private val onReady: () -> Unit,
     private val onState: (Int) -> Unit,
     private val onError: (Int) -> Unit,
-    private val onPlaybackTime: (String, Int) -> Unit
+    private val onPlaybackTime: (String, Int) -> Unit,
+    private val onPlaybackProgress: (String, Int, Int) -> Unit
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -182,6 +207,14 @@ private class HscPlayerJsBridge(
         val cleanId = videoId?.trim().orEmpty()
         if (cleanId.isNotEmpty() && seconds >= 0) {
             mainHandler.post { onPlaybackTime(cleanId, seconds) }
+        }
+    }
+
+    @JavascriptInterface
+    fun onPlaybackProgress(videoId: String?, seconds: Int, duration: Int) {
+        val cleanId = videoId?.trim().orEmpty()
+        if (cleanId.isNotEmpty() && seconds >= 0) {
+            mainHandler.post { onPlaybackProgress(cleanId, seconds, duration.coerceAtLeast(0)) }
         }
     }
 }
@@ -246,12 +279,17 @@ fun FocusWatchScreen(
     var fullscreenCustomView by remember { mutableStateOf<View?>(null) }
     var fullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
-    // Smooth DSP LoudnessEnhancer + Media AudioFocus + safe STREAM_MUSIC boost (100%..200%)
+    var soundBoostProfile by rememberSaveable { mutableStateOf(SoundBoostProfile.VOICE_CLARITY) }
+
+    // Real multi-stage DynamicsProcessing DSP + Media AudioFocus + safe STREAM_MUSIC boost (100%..200%)
     val audioBoostController = remember(context) {
         WatchAudioBoostController(context, boostScope)
     }
     LaunchedEffect(soundBoostPercent, audioBoostController) {
         audioBoostController.applyBoostPercent(soundBoostPercent)
+    }
+    LaunchedEffect(soundBoostProfile, audioBoostController) {
+        audioBoostController.setProfile(soundBoostProfile)
     }
     DisposableEffect(audioBoostController) {
         onDispose {
@@ -286,10 +324,11 @@ fun FocusWatchScreen(
         }
     }
 
+    val autoRefreshedSmallPlaylistIds = remember { mutableSetOf<Long>() }
     LaunchedEffect(selectedCourse?.id, selectedCourseEpisodes.size) {
         val course = selectedCourse ?: return@LaunchedEffect
         val eps = episodesByCourse[course.id].orEmpty()
-        if (course.isPlaylist && eps.isEmpty()) {
+        if (course.isPlaylist && (eps.isEmpty() || (eps.size == 15 && autoRefreshedSmallPlaylistIds.add(course.id)))) {
             onRefreshEpisodes(course.id)
         }
         if (activeEpisodeVideoId.isNullOrBlank()) {
@@ -415,9 +454,16 @@ fun FocusWatchScreen(
             activeEpisodeVideoId = activeEpisodeVideoId,
             playbackPositions = playbackPositions,
             soundBoostPercent = soundBoostPercent,
+            soundBoostProfile = soundBoostProfile,
             isLandscapeFullscreen = isLandscapeFullscreen,
             onToggleLandscape = { isLandscapeFullscreen = !isLandscapeFullscreen },
-            onPreviewSoundBoost = { pct -> audioBoostController.applyBoostPercent(pct) },
+            onPreviewSoundBoost = { pct, immediate ->
+                audioBoostController.applyBoostPercent(pct, immediate = immediate)
+            },
+            onSelectSoundBoostProfile = { profile ->
+                soundBoostProfile = profile
+                audioBoostController.setProfile(profile)
+            },
             onSetSoundBoostPercent = onSetSoundBoostPercent,
             onPlaybackAudioActiveChanged = { playing ->
                 if (playing) {
@@ -462,8 +508,13 @@ fun FocusWatchScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("focus_watch_screen"),
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = AcademyColors.glassElevatedSurface()
+                ),
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
@@ -594,9 +645,11 @@ private fun CoursePlayerAndCurriculumView(
     activeEpisodeVideoId: String?,
     playbackPositions: Map<String, Int>,
     soundBoostPercent: Int,
+    soundBoostProfile: SoundBoostProfile,
     isLandscapeFullscreen: Boolean,
     onToggleLandscape: () -> Unit,
-    onPreviewSoundBoost: (Int) -> Unit,
+    onPreviewSoundBoost: (Int, Boolean) -> Unit,
+    onSelectSoundBoostProfile: (SoundBoostProfile) -> Unit,
     onSetSoundBoostPercent: (Int) -> Unit,
     onPlaybackAudioActiveChanged: (Boolean) -> Unit,
     onSelectEpisode: (PlaylistEpisodeEntity) -> Unit,
@@ -610,6 +663,7 @@ private fun CoursePlayerAndCurriculumView(
     onBackToLibrary: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsDarkTheme.current
     val parsed = remember(course.originalUrl) { YouTubeUrlParser.parse(course.originalUrl) }
     val activeIndex = remember(episodes, activeEpisodeVideoId) {
         val idx = episodes.indexOfFirst { it.videoId == activeEpisodeVideoId }
@@ -631,15 +685,41 @@ private fun CoursePlayerAndCurriculumView(
     var reloadNonce by remember(course.id) { mutableIntStateOf(0) }
     var speedIndex by rememberSaveable { mutableIntStateOf(0) }
     val playbackSpeed = SPEED_STEPS[speedIndex]
+    var isVideoFillMode by rememberSaveable(course.id) { mutableStateOf(false) }
+    var currentPositionSec by remember(course.id, effectiveVideoId) { mutableIntStateOf(initialStartSeconds) }
+    var durationSec by remember(course.id, effectiveVideoId) { mutableIntStateOf(0) }
+    var isScrubbingTimeline by remember(course.id, effectiveVideoId) { mutableStateOf(false) }
+    var scrubPreviewSec by remember(course.id, effectiveVideoId) { mutableFloatStateOf(initialStartSeconds.toFloat()) }
+
     var showSoundBoostPanel by remember { mutableStateOf(false) }
+    var showLandscapeHud by remember(isLandscapeFullscreen) { mutableStateOf(true) }
     LaunchedEffect(isLandscapeFullscreen) {
         showSoundBoostPanel = false
+        if (isLandscapeFullscreen) {
+            showLandscapeHud = true
+        }
+    }
+    DisposableEffect(isLandscapeFullscreen, showLandscapeHud, showSoundBoostPanel, isScrubbingTimeline) {
+        if (isLandscapeFullscreen && showLandscapeHud && !showSoundBoostPanel && !isScrubbingTimeline) {
+            val handler = Handler(Looper.getMainLooper())
+            val hideRunnable = Runnable { showLandscapeHud = false }
+            handler.postDelayed(hideRunnable, 4500L)
+            onDispose { handler.removeCallbacks(hideRunnable) }
+        } else {
+            onDispose { }
+        }
     }
     var sliderBoostPercent by remember { mutableIntStateOf(soundBoostPercent.coerceIn(100, 200)) }
     LaunchedEffect(soundBoostPercent) {
         sliderBoostPercent = soundBoostPercent.coerceIn(100, 200)
     }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    LaunchedEffect(isVideoFillMode, isPlayerLoading, useInAppBrowserMode) {
+        if (!isPlayerLoading) {
+            val mode = if (isVideoFillMode) "cover" else "contain"
+            webViewRef?.evaluateJavascript("window.hscSetFitMode && window.hscSetFitMode('$mode');", null)
+        }
+    }
 
     val latestPlaybackSpeed by rememberUpdatedState(playbackSpeed)
     val latestActiveEpisode by rememberUpdatedState(activeEpisode)
@@ -767,10 +847,15 @@ private fun CoursePlayerAndCurriculumView(
         modifier = modifier
             .fillMaxSize()
             .testTag("focus_watch_screen"),
+        containerColor = if (isLandscapeFullscreen) Color.Black else Color.Transparent,
         contentWindowInsets = if (isLandscapeFullscreen) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
             if (!isLandscapeFullscreen) {
                 TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = AcademyColors.glassElevatedSurface(isDark)
+                    ),
                     navigationIcon = {
                         IconButton(
                             onClick = {
@@ -785,7 +870,7 @@ private fun CoursePlayerAndCurriculumView(
                         }
                     },
                     title = {
-                        Column {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = course.title,
                                 style = MaterialTheme.typography.titleMedium,
@@ -793,14 +878,37 @@ private fun CoursePlayerAndCurriculumView(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = activeEpisode?.title?.let { "Lecture ${activeEpisode.episodeIndex}: $it" }
-                                    ?: course.subjectLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = activeEpisode?.title?.let { "Lecture ${activeEpisode.episodeIndex}: $it" }
+                                        ?: course.subjectLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (useInAppBrowserMode && playerErrorMessage == null) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                        modifier = Modifier.testTag("watch_inapp_browser_badge")
+                                    ) {
+                                        Text(
+                                            text = "Browser",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     },
                     actions = {
@@ -827,11 +935,14 @@ private fun CoursePlayerAndCurriculumView(
             }
         }
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            Column(
+                modifier = Modifier.fillMaxSize()
+            ) {
             Box(
                 modifier = if (isLandscapeFullscreen) {
                     Modifier
@@ -897,12 +1008,19 @@ private fun CoursePlayerAndCurriculumView(
                             try {
                                 WebView(ctx).apply {
                                     val wv = this
-                                    setBackgroundColor("#0B0E14".toColorInt())
+                                    setBackgroundColor("#000000".toColorInt())
+                                    setInitialScale(0)
+                                    isHorizontalScrollBarEnabled = false
+                                    isVerticalScrollBarEnabled = false
+                                    overScrollMode = View.OVER_SCROLL_NEVER
                                     setLayerType(View.LAYER_TYPE_HARDWARE, null)
                                     runCatching {
                                         CookieManager.getInstance().apply {
                                             setAcceptCookie(true)
                                             setAcceptThirdPartyCookies(wv, true)
+                                            setCookie("https://www.youtube.com", "CONSENT=YES+cb.20210328-17-p0.en+FX+999; Domain=.youtube.com; Path=/")
+                                            setCookie("https://www.youtube.com", "SOCS=CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg; Domain=.youtube.com; Path=/")
+                                            setCookie("https://m.youtube.com", "PREF=hl=en&f6=40000000; Domain=.youtube.com; Path=/")
                                         }
                                     }
                                     settings.apply {
@@ -910,8 +1028,9 @@ private fun CoursePlayerAndCurriculumView(
                                         domStorageEnabled = true
                                         allowContentAccess = true
                                         mediaPlaybackRequiresUserGesture = false
-                                        loadWithOverviewMode = true
+                                        loadWithOverviewMode = false
                                         useWideViewPort = true
+                                        layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
                                         mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                         userAgentString = userAgentString.replace("; wv", "")
                                     }
@@ -921,6 +1040,8 @@ private fun CoursePlayerAndCurriculumView(
                                                 isEmbedIframeReady = true
                                                 isPlayerLoading = false
                                                 playerErrorMessage = null
+                                                val fitMode = if (isVideoFillMode) "cover" else "contain"
+                                                wv.evaluateJavascript("window.hscSetFitMode && window.hscSetFitMode('$fitMode');", null)
                                             },
                                             onState = { state ->
                                                 isVideoPlaying = (state == 1)
@@ -958,13 +1079,40 @@ private fun CoursePlayerAndCurriculumView(
                                             },
                                             onPlaybackTime = { vid, sec ->
                                                 latestOnSavePlaybackPosition(vid, sec)
+                                            },
+                                            onPlaybackProgress = { vid, sec, dur ->
+                                                if (vid == latestEffectiveVideoId) {
+                                                    if (!isScrubbingTimeline) {
+                                                        currentPositionSec = sec
+                                                    }
+                                                    if (dur > 0) {
+                                                        durationSec = dur
+                                                    }
+                                                }
                                             }
                                         ),
                                         "HscPlayerBridge"
                                     )
                                     webChromeClient = object : WebChromeClient() {
+                                        private var lastEarlyInjectBucket = -1
+
                                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                            if (latestUseInAppBrowser && view != null && newProgress in 25..94) {
+                                                val bucket = newProgress / 25
+                                                if (bucket != lastEarlyInjectBucket) {
+                                                    lastEarlyInjectBucket = bucket
+                                                    val vid = latestEffectiveVideoId
+                                                    val startSec = vid?.let { latestPlaybackPositions[it] } ?: 0
+                                                    val shimJs = parsed.buildInAppBrowserShimJs(
+                                                        episodeVideoId = vid,
+                                                        initialSpeed = latestPlaybackSpeed,
+                                                        startSeconds = startSec
+                                                    )
+                                                    view.evaluateJavascript(shimJs, null)
+                                                }
+                                            }
                                             if (newProgress >= 95) {
+                                                lastEarlyInjectBucket = -1
                                                 isPlayerLoading = false
                                             }
                                         }
@@ -992,6 +1140,8 @@ private fun CoursePlayerAndCurriculumView(
                                                     startSeconds = startSec
                                                 )
                                                 view.evaluateJavascript(shimJs, null)
+                                                val fitMode = if (isVideoFillMode) "cover" else "contain"
+                                                view.evaluateJavascript("window.hscSetFitMode && window.hscSetFitMode('$fitMode');", null)
                                             }
                                         }
 
@@ -1088,26 +1238,6 @@ private fun CoursePlayerAndCurriculumView(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    if (useInAppBrowserMode && playerErrorMessage == null && !isLandscapeFullscreen) {
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.65f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(8.dp)
-                                .testTag("watch_inapp_browser_badge")
-                        ) {
-                            Text(
-                                text = fallbackNotice ?: "In-App Browser",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
                     if (isPlayerLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.align(Alignment.Center),
@@ -1175,53 +1305,298 @@ private fun CoursePlayerAndCurriculumView(
                 }
 
                 if (isLandscapeFullscreen) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.65f),
-                        shape = CircleShape,
+                    val tapInteraction = remember { MutableInteractionSource() }
+                    Box(
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 4.dp)
+                            .align(Alignment.Center)
+                            .fillMaxWidth(0.55f)
+                            .fillMaxHeight(0.55f)
+                            .clickable(
+                                interactionSource = tapInteraction,
+                                indication = null
+                            ) {
+                                showLandscapeHud = !showLandscapeHud
+                            }
+                    )
+
+                    if (!showLandscapeHud) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.45f),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .windowInsetsPadding(WindowInsets.displayCutout)
+                                .padding(12.dp)
                         ) {
                             IconButton(
-                                onClick = { showSoundBoostPanel = !showSoundBoostPanel },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("watch_landscape_sound_boost_toggle")
+                                onClick = { showLandscapeHud = true },
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
-                                    Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = "Sound Boost $sliderBoostPercent%",
-                                    tint = if (sliderBoostPercent > 100) MaterialTheme.colorScheme.primary else Color.White
+                                    imageVector = Icons.Outlined.Tune,
+                                    contentDescription = "Show theater controls",
+                                    tint = Color.White.copy(alpha = 0.85f)
                                 )
                             }
-                            IconButton(
-                                onClick = onToggleLandscape,
+                        }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showLandscapeHud,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            // Top Cinema HUD Bar
+                            Row(
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("watch_rotate_button")
+                                    .fillMaxWidth()
+                                    .align(Alignment.TopCenter)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Black.copy(alpha = 0.80f), Color.Transparent)
+                                        )
+                                    )
+                                    .windowInsetsPadding(WindowInsets.displayCutout)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    Icons.Filled.FullscreenExit,
-                                    contentDescription = "Exit landscape",
-                                    tint = Color.White
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 12.dp)
+                                ) {
+                                    Text(
+                                        text = course.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    activeEpisode?.let { ep ->
+                                        Text(
+                                            text = "Lecture ${ep.episodeIndex}: ${ep.title}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color.White.copy(alpha = 0.78f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.68f),
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 6.dp)
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                isVideoFillMode = !isVideoFillMode
+                                                showLandscapeHud = true
+                                                val mode = if (isVideoFillMode) "cover" else "contain"
+                                                webViewRef?.evaluateJavascript("window.hscSetFitMode && window.hscSetFitMode('$mode');", null)
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.AspectRatio,
+                                                contentDescription = if (isVideoFillMode) "Fit video" else "Fill screen",
+                                                tint = if (isVideoFillMode) MaterialTheme.colorScheme.primary else Color.White,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.size(4.dp))
+                                            Text(
+                                                text = if (isVideoFillMode) "Fill" else "Fit",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = { toggleBrowserMode() },
+                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = if (useInAppBrowserMode) "Embed" else "Browser",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { showSoundBoostPanel = !showSoundBoostPanel },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("watch_landscape_sound_boost_toggle")
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.VolumeUp,
+                                                contentDescription = "Sound Boost $sliderBoostPercent%",
+                                                tint = if (sliderBoostPercent > 100) MaterialTheme.colorScheme.primary else Color.White
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = onToggleLandscape,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("watch_rotate_button")
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.FullscreenExit,
+                                                contentDescription = "Exit landscape",
+                                                tint = Color.White
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Bottom Cinema Seekbar + Transport HUD
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f))
+                                        )
+                                    )
+                                    .windowInsetsPadding(WindowInsets.displayCutout)
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                val displayedSec = if (isScrubbingTimeline) scrubPreviewSec.roundToInt() else currentPositionSec
+                                val maxSlider = durationSec.coerceAtLeast(displayedSec).coerceAtLeast(1)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = formatPlaybackTime(displayedSec),
+                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                        color = Color.White
+                                    )
+                                    Slider(
+                                        value = displayedSec.toFloat().coerceIn(0f, maxSlider.toFloat()),
+                                        enabled = durationSec > 0,
+                                        onValueChange = { raw ->
+                                            isScrubbingTimeline = true
+                                            scrubPreviewSec = raw
+                                            showLandscapeHud = true
+                                        },
+                                        onValueChangeFinished = {
+                                            val target = scrubPreviewSec.roundToInt().coerceAtLeast(0)
+                                            currentPositionSec = target
+                                            isScrubbingTimeline = false
+                                            webViewRef?.evaluateJavascript("window.hscSeekTo && window.hscSeekTo($target);", null)
+                                        },
+                                        valueRange = 0f..maxSlider.toFloat(),
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = MaterialTheme.colorScheme.primary,
+                                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = if (durationSec > 0) formatPlaybackTime(durationSec) else "--:--",
+                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                        color = Color.White.copy(alpha = 0.78f)
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        IconButton(
+                                            enabled = activeIndex > 0,
+                                            onClick = { episodes.getOrNull(activeIndex - 1)?.let(::selectEpisodeSafely) }
+                                        ) {
+                                            Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous", tint = Color.White)
+                                        }
+                                        IconButton(
+                                            enabled = webViewRef != null,
+                                            onClick = {
+                                                webViewRef?.evaluateJavascript("window.hscSeekDelta && window.hscSeekDelta(-10);", null)
+                                            }
+                                        ) {
+                                            Icon(Icons.Filled.Replay10, contentDescription = "Rewind 10s", tint = Color.White)
+                                        }
+                                        FilledTonalIconButton(
+                                            enabled = webViewRef != null,
+                                            onClick = {
+                                                if (isVideoPlaying) {
+                                                    webViewRef?.evaluateJavascript("window.hscPause && window.hscPause();", null)
+                                                    isVideoPlaying = false
+                                                } else {
+                                                    webViewRef?.evaluateJavascript("window.hscPlay && window.hscPlay();", null)
+                                                    isVideoPlaying = true
+                                                }
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isVideoPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                                contentDescription = if (isVideoPlaying) "Pause" else "Play"
+                                            )
+                                        }
+                                        IconButton(
+                                            enabled = webViewRef != null,
+                                            onClick = {
+                                                webViewRef?.evaluateJavascript("window.hscSeekDelta && window.hscSeekDelta(10);", null)
+                                            }
+                                        ) {
+                                            Icon(Icons.Filled.Forward10, contentDescription = "Forward 10s", tint = Color.White)
+                                        }
+                                        IconButton(
+                                            enabled = activeIndex in 0 until episodes.lastIndex,
+                                            onClick = { episodes.getOrNull(activeIndex + 1)?.let(::selectEpisodeSafely) }
+                                        ) {
+                                            Icon(Icons.Filled.SkipNext, contentDescription = "Next", tint = Color.White)
+                                        }
+                                    }
+
+                                    TextButton(
+                                        onClick = {
+                                            speedIndex = (speedIndex + 1) % SPEED_STEPS.size
+                                            val nextRate = SPEED_STEPS[speedIndex]
+                                            webViewRef?.evaluateJavascript("window.hscSetSpeed && window.hscSetSpeed($nextRate);", null)
+                                        }
+                                    ) {
+                                        Icon(Icons.Outlined.Speed, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(4.dp))
+                                        Text(
+                                            text = "${playbackSpeed}x",
+                                            style = MaterialTheme.typography.labelMedium.tabularMono(),
+                                            color = Color.White
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
 
                     if (showSoundBoostPanel) {
                         Surface(
-                            color = Color(0xE6141923),
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                            color = Color(0xEC0C1510),
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
+                                .windowInsetsPadding(WindowInsets.displayCutout)
                                 .padding(top = 68.dp, end = 12.dp)
-                                .widthIn(max = 340.dp)
+                                .widthIn(max = 360.dp)
                                 .testTag("watch_landscape_sound_boost_panel")
                         ) {
                             Column(
@@ -1234,7 +1609,7 @@ private fun CoursePlayerAndCurriculumView(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Sound Boost · $sliderBoostPercent%",
+                                        text = "DSP Sound Boost · $sliderBoostPercent%",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
@@ -1255,7 +1630,7 @@ private fun CoursePlayerAndCurriculumView(
                                     onValueChange = { raw ->
                                         val next = raw.roundToInt().coerceIn(100, 200)
                                         sliderBoostPercent = next
-                                        onPreviewSoundBoost(next)
+                                        onPreviewSoundBoost(next, true)
                                     },
                                     onValueChangeFinished = {
                                         onSetSoundBoostPercent(sliderBoostPercent)
@@ -1274,10 +1649,22 @@ private fun CoursePlayerAndCurriculumView(
                                             selected = sliderBoostPercent == preset,
                                             onClick = {
                                                 sliderBoostPercent = preset
-                                                onPreviewSoundBoost(preset)
+                                                onPreviewSoundBoost(preset, false)
                                                 onSetSoundBoostPercent(preset)
                                             },
                                             label = { Text("${preset}%") }
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    SoundBoostProfile.entries.forEach { profile ->
+                                        FilterChip(
+                                            selected = soundBoostProfile == profile,
+                                            onClick = { onSelectSoundBoostProfile(profile) },
+                                            label = { Text(profile.shortLabel) }
                                         )
                                     }
                                 }
@@ -1289,15 +1676,55 @@ private fun CoursePlayerAndCurriculumView(
 
             if (!isLandscapeFullscreen) {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
+                    color = AcademyColors.glassCardSurface(isDark),
+                    border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
+                        val displayedSec = if (isScrubbingTimeline) scrubPreviewSec.roundToInt() else currentPositionSec
+                        val maxSlider = durationSec.coerceAtLeast(displayedSec).coerceAtLeast(1)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = formatPlaybackTime(displayedSec),
+                                style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Slider(
+                                value = displayedSec.toFloat().coerceIn(0f, maxSlider.toFloat()),
+                                enabled = durationSec > 0,
+                                onValueChange = { raw ->
+                                    isScrubbingTimeline = true
+                                    scrubPreviewSec = raw
+                                },
+                                onValueChangeFinished = {
+                                    val target = scrubPreviewSec.roundToInt().coerceAtLeast(0)
+                                    currentPositionSec = target
+                                    isScrubbingTimeline = false
+                                    webViewRef?.evaluateJavascript("window.hscSeekTo && window.hscSeekTo($target);", null)
+                                },
+                                valueRange = 0f..maxSlider.toFloat(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("watch_timeline_slider")
+                            )
+                            Text(
+                                text = if (durationSec > 0) formatPlaybackTime(durationSec) else "--:--",
+                                style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1376,7 +1803,7 @@ private fun CoursePlayerAndCurriculumView(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 4.dp),
+                                .padding(horizontal = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1386,7 +1813,7 @@ private fun CoursePlayerAndCurriculumView(
                                     val nextRate = SPEED_STEPS[speedIndex]
                                     webViewRef?.evaluateJavascript("window.hscSetSpeed && window.hscSetSpeed($nextRate);", null)
                                 },
-                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("watch_speed_button")
@@ -1398,7 +1825,7 @@ private fun CoursePlayerAndCurriculumView(
 
                             TextButton(
                                 onClick = { showSoundBoostPanel = !showSoundBoostPanel },
-                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("watch_sound_boost_toggle")
@@ -1408,7 +1835,7 @@ private fun CoursePlayerAndCurriculumView(
                                     contentDescription = "Sound Boost $sliderBoostPercent%",
                                     tint = if (sliderBoostPercent > 100) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                                 Spacer(Modifier.size(4.dp))
                                 Text(
@@ -1422,8 +1849,36 @@ private fun CoursePlayerAndCurriculumView(
                             }
 
                             TextButton(
+                                onClick = {
+                                    isVideoFillMode = !isVideoFillMode
+                                    val mode = if (isVideoFillMode) "cover" else "contain"
+                                    webViewRef?.evaluateJavascript("window.hscSetFitMode && window.hscSetFitMode('$mode');", null)
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("watch_fit_fill_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AspectRatio,
+                                    contentDescription = if (isVideoFillMode) "Fill screen" else "Fit video",
+                                    tint = if (isVideoFillMode) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(Modifier.size(4.dp))
+                                Text(
+                                    text = if (isVideoFillMode) "Fill" else "Fit",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isVideoFillMode) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+
+                            TextButton(
                                 onClick = onToggleLandscape,
-                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("watch_rotate_button")
@@ -1437,92 +1892,9 @@ private fun CoursePlayerAndCurriculumView(
                                 Text("Rotate", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                             }
                         }
-
-                        if (showSoundBoostPanel || sliderBoostPercent > 100) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                border = BorderStroke(1.dp, AcademyColors.glassBorderColor()),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Text(
-                                            text = "Sound Boost",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Slider(
-                                            value = sliderBoostPercent.toFloat(),
-                                            onValueChange = { raw ->
-                                                val next = raw.roundToInt().coerceIn(100, 200)
-                                                sliderBoostPercent = next
-                                                onPreviewSoundBoost(next)
-                                            },
-                                            onValueChangeFinished = {
-                                                onSetSoundBoostPercent(sliderBoostPercent)
-                                            },
-                                            valueRange = 100f..200f,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("watch_sound_boost_slider")
-                                        )
-                                        Surface(
-                                            color = if (sliderBoostPercent > 100) MaterialTheme.colorScheme.primaryContainer
-                                            else MaterialTheme.colorScheme.surface,
-                                            shape = RoundedCornerShape(6.dp),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                        ) {
-                                            Text(
-                                                text = "$sliderBoostPercent%",
-                                                style = MaterialTheme.typography.labelMedium.tabularMono(),
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (sliderBoostPercent > 100) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        listOf(100, 125, 150, 200).forEach { preset ->
-                                            FilterChip(
-                                                selected = sliderBoostPercent == preset,
-                                                onClick = {
-                                                    sliderBoostPercent = preset
-                                                    onPreviewSoundBoost(preset)
-                                                    onSetSoundBoostPercent(preset)
-                                                },
-                                                label = {
-                                                    Text(
-                                                        text = if (preset == 100) "Normal" else "${preset}%",
-                                                        style = MaterialTheme.typography.labelSmall.tabularMono()
-                                                    )
-                                                },
-                                                modifier = Modifier.testTag("watch_sound_boost_preset_$preset")
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
-                HorizontalDivider(color = AcademyColors.glassBorderColor())
+                HorizontalDivider(color = AcademyColors.glassBorderColor(isDark))
 
                 val watchedCount = remember(episodes) { episodes.count { it.isWatched } }
                 val totalEpisodes = episodes.size
@@ -1541,13 +1913,13 @@ private fun CoursePlayerAndCurriculumView(
                 ) {
                     item(key = "curriculum_header") {
                         Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shape = RoundedCornerShape(20.dp),
+                            color = AcademyColors.glassCardSurface(isDark),
+                            border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
@@ -1602,9 +1974,9 @@ private fun CoursePlayerAndCurriculumView(
 
                     item(key = "curriculum_actions") {
                         Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, AcademyColors.glassBorderColor()),
+                            shape = RoundedCornerShape(20.dp),
+                            color = AcademyColors.glassCardSurface(isDark),
+                            border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -1680,6 +2052,128 @@ private fun CoursePlayerAndCurriculumView(
                 }
             }
         }
+
+            if (!isLandscapeFullscreen && showSoundBoostPanel) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.42f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { showSoundBoostPanel = false },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark)),
+                        shadowElevation = 12.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 420.dp)
+                            .padding(horizontal = 16.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {}
+                            .testTag("watch_sound_boost_panel")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Sound Boost · $sliderBoostPercent%",
+                                    style = MaterialTheme.typography.titleSmall.tabularMono(),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (sliderBoostPercent > 100) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                                IconButton(
+                                    onClick = { showSoundBoostPanel = false },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Close sound boost"
+                                    )
+                                }
+                            }
+                            Slider(
+                                value = sliderBoostPercent.toFloat(),
+                                onValueChange = { raw ->
+                                    val next = raw.roundToInt().coerceIn(100, 200)
+                                    sliderBoostPercent = next
+                                    onPreviewSoundBoost(next, true)
+                                },
+                                onValueChangeFinished = {
+                                    onSetSoundBoostPercent(sliderBoostPercent)
+                                },
+                                valueRange = 100f..200f,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("watch_sound_boost_slider")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf(100, 125, 150, 200).forEach { preset ->
+                                    FilterChip(
+                                        selected = sliderBoostPercent == preset,
+                                        onClick = {
+                                            sliderBoostPercent = preset
+                                            onPreviewSoundBoost(preset, false)
+                                            onSetSoundBoostPercent(preset)
+                                        },
+                                        label = {
+                                            Text(
+                                                text = if (preset == 100) "Normal" else "${preset}%",
+                                                style = MaterialTheme.typography.labelSmall.tabularMono()
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("watch_sound_boost_preset_$preset")
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "DSP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                SoundBoostProfile.entries.forEach { profile ->
+                                    FilterChip(
+                                        selected = soundBoostProfile == profile,
+                                        onClick = { onSelectSoundBoostProfile(profile) },
+                                        label = {
+                                            Text(
+                                                text = profile.shortLabel,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("watch_sound_profile_${profile.name.lowercase()}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1698,6 +2192,7 @@ private fun EpisodeCurriculumRow(
     onPlayEpisode: () -> Unit,
     onToggleWatched: () -> Unit
 ) {
+    val isDark = LocalIsDarkTheme.current
     val checkScale by animateFloatAsState(
         targetValue = if (episode.isWatched) 1.1f else 1.0f,
         animationSpec = spring(
@@ -1706,21 +2201,22 @@ private fun EpisodeCurriculumRow(
         ),
         label = "episode_check_scale"
     )
+    val rowShape = RoundedCornerShape(18.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
+            .clip(rowShape)
             .clickable(onClick = onPlayEpisode)
             .testTag("watch_episode_item_${episode.episodeIndex}"),
-        shape = MaterialTheme.shapes.medium,
+        shape = rowShape,
         color = if (isPlaying) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.56f)
         } else {
-            MaterialTheme.colorScheme.surface
+            AcademyColors.glassCardSurface(isDark)
         },
         border = BorderStroke(
             width = if (isPlaying) 1.5.dp else 1.dp,
-            color = if (isPlaying) MaterialTheme.colorScheme.primary else AcademyColors.glassBorderColor()
+            color = if (isPlaying) MaterialTheme.colorScheme.primary else AcademyColors.glassBorderColor(isDark)
         )
     ) {
         Row(
@@ -1875,19 +2371,20 @@ private fun StudyVideoCard(
     val epCount = episodes.size
     val isDark = LocalIsDarkTheme.current
 
+    val cardShape = RoundedCornerShape(20.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
+            .clip(cardShape)
             .clickable(onClick = onOpenCourse)
             .testTag("watch_item_${video.id}"),
-        shape = MaterialTheme.shapes.medium,
+        shape = cardShape,
         color = if (video.isWatched) {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+            AcademyColors.glassElevatedSurface(isDark).copy(alpha = 0.62f)
         } else {
-            MaterialTheme.colorScheme.surface
+            AcademyColors.glassCardSurface(isDark)
         },
-        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Row(
             modifier = Modifier

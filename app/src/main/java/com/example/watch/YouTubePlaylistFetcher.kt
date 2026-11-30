@@ -51,16 +51,22 @@ object YouTubePlaylistFetcher {
 
     private const val DESKTOP_CHROME_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    private const val MOBILE_CHROME_UA =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     private const val ANDROID_YT_UA =
         "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip"
     private const val DEFAULT_INNERTUBE_CLIENT_VERSION = "2.20250101.00.00"
     private const val ANDROID_CLIENT_VERSION = "19.29.37"
+    private const val CONSENT_COOKIES =
+        "CONSENT=YES+cb.20210328-17-p0.en+FX+999; SOCS=CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg; PREF=hl=en&gl=US"
 
     private val INNERTUBE_KEY_REGEX = Regex("\"INNERTUBE_API_KEY\"\\s*:\\s*\"([^\"]+)\"")
     private val CLIENT_VERSION_REGEX = Regex("\"INNERTUBE_CLIENT_VERSION\"\\s*:\\s*\"([^\"]+)\"")
-    private val JSON_PARSE_YT_INITIAL_DATA_REGEX = Regex(
-        "(?:var\\s+|window\\s*\\[\\s*['\"]ytInitialData['\"]\\s*\\]\\s*=\\s*|ytInitialData\\s*=\\s*)JSON\\.parse\\(\\s*(['\"])(.*?)\\1\\s*\\)",
-        setOf(RegexOption.DOT_MATCHES_ALL)
+    private val YT_INITIAL_DATA_OBJECT_REGEX = Regex(
+        "(?:var\\s+|window\\s*\\[\\s*['\"]ytInitialData['\"]\\s*\\]\\s*=\\s*|ytInitialData\\s*=\\s*)\\{"
+    )
+    private val YT_INITIAL_DATA_JSON_PARSE_REGEX = Regex(
+        "(?:var\\s+|window\\s*\\[\\s*['\"]ytInitialData['\"]\\s*\\]\\s*=\\s*|ytInitialData\\s*=\\s*)JSON\\.parse\\(\\s*(['\"])"
     )
 
     suspend fun fetchPlaylistEpisodes(
@@ -101,7 +107,7 @@ object YouTubePlaylistFetcher {
             }
         }
 
-        // Strategy 1A: Fetch initial YouTube playlist page HTML + paginate via youtubei/v1/browse
+        // Strategy 1A: Fetch Desktop YouTube playlist HTML + paginate via youtubei/v1/browse
         val htmlText = runCatching {
             downloadText(
                 urlStr = "https://www.youtube.com/playlist?list=$cleanId&hl=en&persist_hl=1",
@@ -112,7 +118,7 @@ object YouTubePlaylistFetcher {
             Log.w(TAG, "Playlist HTML download failed for $cleanId: ${it.message}")
         }.getOrNull()
 
-        val htmlConfig = htmlText?.let { extractInnertubeConfig(it) }
+        var resolvedConfig = htmlText?.let { extractInnertubeConfig(it) }
 
         if (htmlText != null) {
             val initialJson = extractJsonFromHtml(htmlText)
@@ -120,8 +126,8 @@ object YouTubePlaylistFetcher {
                 val (episodes, title, unavailable) = collectPaginatedFromJson(
                     initialJson = initialJson,
                     playlistId = cleanId,
-                    apiKey = htmlConfig?.first,
-                    clientVersion = htmlConfig?.second ?: DEFAULT_INNERTUBE_CLIENT_VERSION,
+                    apiKey = resolvedConfig?.first,
+                    clientVersion = resolvedConfig?.second ?: DEFAULT_INNERTUBE_CLIENT_VERSION,
                     useAndroidClient = false
                 )
                 if (unavailable != null && episodes.isEmpty()) {
@@ -131,9 +137,45 @@ object YouTubePlaylistFetcher {
             }
         }
 
-        // Strategy 1B: Direct InnerTube youtubei/v1/browse ("VL$cleanId") if HTML missed episodes or consent blocked
-        if (bestEpisodes.isEmpty() || bestEpisodes.size <= 15) {
-            val resolvedConfig = htmlConfig ?: fetchHomepageInnertubeConfig()
+        // Strategy 1B: Try Mobile playlist HTML (`m.youtube.com`) if desktop HTML missed or consent-blocked
+        if (bestEpisodes.size <= 15) {
+            val mobileHtml = runCatching {
+                downloadText(
+                    urlStr = "https://m.youtube.com/playlist?list=$cleanId&hl=en&persist_hl=1",
+                    userAgent = MOBILE_CHROME_UA
+                )
+            }.onFailure {
+                if (networkFailure == null) networkFailure = it
+                Log.w(TAG, "Mobile playlist HTML failed for $cleanId: ${it.message}")
+            }.getOrNull()
+
+            if (mobileHtml != null) {
+                if (resolvedConfig == null) {
+                    resolvedConfig = extractInnertubeConfig(mobileHtml)
+                }
+                val mobileJson = extractJsonFromHtml(mobileHtml)
+                if (mobileJson != null) {
+                    val (episodes, title, unavailable) = collectPaginatedFromJson(
+                        initialJson = mobileJson,
+                        playlistId = cleanId,
+                        apiKey = resolvedConfig?.first,
+                        clientVersion = resolvedConfig?.second ?: DEFAULT_INNERTUBE_CLIENT_VERSION,
+                        useAndroidClient = false
+                    )
+                    if (unavailable != null && episodes.isEmpty()) {
+                        unavailableMessage = unavailable
+                    }
+                    considerCandidate(episodes, title)
+                }
+            }
+        }
+
+        // Strategy 1C: Direct InnerTube youtubei/v1/browse ("VL$cleanId") with WEB + ANDROID clients
+        if (bestEpisodes.size <= 15) {
+            if (resolvedConfig == null) {
+                resolvedConfig = fetchHomepageInnertubeConfig()
+                    ?: fetchEmbedInnertubeConfig(fallbackFirstVideoId)
+            }
             val webBrowseResult = runCatching {
                 fetchViaInnertubeBrowse(
                     playlistId = cleanId,
@@ -153,7 +195,7 @@ object YouTubePlaylistFetcher {
                 considerCandidate(webBrowseResult.episodes, webBrowseResult.playlistTitle)
             }
 
-            if (bestEpisodes.isEmpty() || bestEpisodes.size <= 15) {
+            if (bestEpisodes.size <= 15) {
                 val androidBrowseResult = runCatching {
                     fetchViaInnertubeBrowse(
                         playlistId = cleanId,
@@ -178,7 +220,7 @@ object YouTubePlaylistFetcher {
             )
         }
 
-        // Strategy 2: Atom XML feed (returns up to 15 entries; also provides a seed videoId for watch-page panel!)
+        // Strategy 2: Atom XML feed (returns up to 15 entries; also provides a seed videoId for watch-page/next API!)
         val rssResult = runCatching {
             val xml = downloadText(
                 urlStr = "https://www.youtube.com/feeds/videos.xml?playlist_id=$cleanId",
@@ -192,18 +234,63 @@ object YouTubePlaylistFetcher {
 
         considerCandidate(rssResult, null)
 
-        // Strategy 1C: Watch page with &list=$cleanId renders playlistPanelVideoRenderer (up to 200+ lectures)
+        // Strategy 3: Watch page & InnerTube /youtubei/v1/next (returns playlistPanelRenderer with 200+ items + continuations)
         val seedVideoId = bestEpisodes.firstOrNull()?.videoId
             ?: rssResult.firstOrNull()?.videoId
             ?: fallbackFirstVideoId?.takeIf { it.isNotBlank() }
 
-        if (bestEpisodes.size >= 15 && seedVideoId != null) {
-            val watchEpisodes = runCatching {
-                fetchViaWatchPage(cleanId, seedVideoId)
+        if (seedVideoId != null && bestEpisodes.size <= 15) {
+            if (resolvedConfig == null) {
+                resolvedConfig = fetchEmbedInnertubeConfig(seedVideoId)
+            }
+
+            val nextApiResult = runCatching {
+                fetchViaInnertubeNext(
+                    playlistId = cleanId,
+                    seedVideoId = seedVideoId,
+                    apiKey = resolvedConfig?.first,
+                    clientVersion = resolvedConfig?.second ?: DEFAULT_INNERTUBE_CLIENT_VERSION,
+                    useAndroidClient = false
+                )
             }.onFailure {
-                Log.w(TAG, "Watch page playlist panel fallback failed for $cleanId: ${it.message}")
-            }.getOrDefault(emptyList())
-            considerCandidate(watchEpisodes, null)
+                Log.w(TAG, "WEB InnerTube /next failed for $cleanId: ${it.message}")
+            }.getOrNull()
+
+            if (nextApiResult != null) {
+                considerCandidate(nextApiResult.episodes, nextApiResult.playlistTitle)
+            }
+
+            if (bestEpisodes.size <= 15) {
+                val androidNextResult = runCatching {
+                    fetchViaInnertubeNext(
+                        playlistId = cleanId,
+                        seedVideoId = seedVideoId,
+                        apiKey = resolvedConfig?.first,
+                        clientVersion = ANDROID_CLIENT_VERSION,
+                        useAndroidClient = true
+                    )
+                }.onFailure {
+                    Log.w(TAG, "ANDROID InnerTube /next failed for $cleanId: ${it.message}")
+                }.getOrNull()
+
+                if (androidNextResult != null) {
+                    considerCandidate(androidNextResult.episodes, androidNextResult.playlistTitle)
+                }
+            }
+
+            if (bestEpisodes.size <= 15) {
+                val watchEpisodes = runCatching {
+                    fetchViaWatchPage(
+                        playlistId = cleanId,
+                        seedVideoId = seedVideoId,
+                        apiKey = resolvedConfig?.first,
+                        clientVersion = resolvedConfig?.second ?: DEFAULT_INNERTUBE_CLIENT_VERSION
+                    )
+                }.onFailure {
+                    Log.w(TAG, "Watch page playlist panel fallback failed for $cleanId: ${it.message}")
+                }.getOrDefault(emptyList())
+                considerCandidate(watchEpisodes, null)
+            }
         }
 
         if (bestEpisodes.isNotEmpty()) {
@@ -220,7 +307,7 @@ object YouTubePlaylistFetcher {
             )
         }
 
-        // Strategy 3: If caller provided an explicit fallback video ID during transient failure, keep 1 playable lecture
+        // Strategy 4: If caller provided an explicit fallback video ID during transient failure, keep 1 playable lecture
         if (!fallbackFirstVideoId.isNullOrBlank() && networkFailure != null) {
             return@withContext PlaylistFetchResult.Success(
                 episodes = listOf(
@@ -252,7 +339,8 @@ object YouTubePlaylistFetcher {
         playlistId: String,
         apiKey: String?,
         clientVersion: String,
-        useAndroidClient: Boolean
+        useAndroidClient: Boolean,
+        endpoint: String = "browse"
     ): Triple<List<FetchedPlaylistEpisode>, String?, String?> {
         val allEpisodes = mutableListOf<FetchedPlaylistEpisode>()
         val seenVideoIds = HashSet<String>()
@@ -278,16 +366,18 @@ object YouTubePlaylistFetcher {
         ) {
             pagesFetched++
             val nextJson = runCatching {
-                postInnertubeBrowseRequest(
+                postInnertubeRequest(
+                    endpoint = endpoint,
                     playlistId = playlistId,
                     apiKey = apiKey,
                     clientVersion = clientVersion,
                     browseId = null,
+                    videoId = null,
                     continuationToken = token,
                     useAndroidClient = useAndroidClient
                 )
             }.onFailure {
-                Log.w(TAG, "Continuation page $pagesFetched failed for $playlistId: ${it.message}")
+                Log.w(TAG, "Continuation page $pagesFetched ($endpoint) failed for $playlistId: ${it.message}")
             }.getOrNull() ?: break
 
             val nextPage = parsePlaylistJsonPage(
@@ -311,11 +401,13 @@ object YouTubePlaylistFetcher {
         clientVersion: String,
         useAndroidClient: Boolean
     ): ParsedPlaylistPage? {
-        val initialJson = postInnertubeBrowseRequest(
+        val initialJson = postInnertubeRequest(
+            endpoint = "browse",
             playlistId = playlistId,
             apiKey = apiKey,
             clientVersion = clientVersion,
             browseId = "VL$playlistId",
+            videoId = null,
             continuationToken = null,
             useAndroidClient = useAndroidClient
         )
@@ -324,7 +416,41 @@ object YouTubePlaylistFetcher {
             playlistId = playlistId,
             apiKey = apiKey,
             clientVersion = clientVersion,
+            useAndroidClient = useAndroidClient,
+            endpoint = "browse"
+        )
+        return ParsedPlaylistPage(
+            episodes = episodes,
+            continuationToken = null,
+            playlistTitle = title,
+            unavailableMessage = unavailable
+        )
+    }
+
+    private fun fetchViaInnertubeNext(
+        playlistId: String,
+        seedVideoId: String,
+        apiKey: String?,
+        clientVersion: String,
+        useAndroidClient: Boolean
+    ): ParsedPlaylistPage? {
+        val initialJson = postInnertubeRequest(
+            endpoint = "next",
+            playlistId = playlistId,
+            apiKey = apiKey,
+            clientVersion = clientVersion,
+            browseId = null,
+            videoId = seedVideoId,
+            continuationToken = null,
             useAndroidClient = useAndroidClient
+        )
+        val (episodes, title, unavailable) = collectPaginatedFromJson(
+            initialJson = initialJson,
+            playlistId = playlistId,
+            apiKey = apiKey,
+            clientVersion = clientVersion,
+            useAndroidClient = useAndroidClient,
+            endpoint = "next"
         )
         return ParsedPlaylistPage(
             episodes = episodes,
@@ -336,20 +462,42 @@ object YouTubePlaylistFetcher {
 
     private fun fetchViaWatchPage(
         playlistId: String,
-        seedVideoId: String
+        seedVideoId: String,
+        apiKey: String?,
+        clientVersion: String
     ): List<FetchedPlaylistEpisode> {
         val html = downloadText(
             urlStr = "https://www.youtube.com/watch?v=$seedVideoId&list=$playlistId&hl=en&persist_hl=1",
             userAgent = DESKTOP_CHROME_UA
         )
+        val watchConfig = extractInnertubeConfig(html)
         val json = extractJsonFromHtml(html) ?: return emptyList()
-        return parsePlaylistJsonPage(json).episodes
+        val (episodes, _, _) = collectPaginatedFromJson(
+            initialJson = json,
+            playlistId = playlistId,
+            apiKey = watchConfig?.first ?: apiKey,
+            clientVersion = watchConfig?.second ?: clientVersion,
+            useAndroidClient = false,
+            endpoint = "next"
+        )
+        return episodes
     }
 
     private fun fetchHomepageInnertubeConfig(): Pair<String, String>? {
         return runCatching {
             val html = downloadText(
                 urlStr = "https://www.youtube.com/?hl=en&persist_hl=1",
+                userAgent = DESKTOP_CHROME_UA
+            )
+            extractInnertubeConfig(html)
+        }.getOrNull()
+    }
+
+    private fun fetchEmbedInnertubeConfig(seedVideoId: String?): Pair<String, String>? {
+        val vid = seedVideoId?.takeIf { it.isNotBlank() } ?: "dQw4w9WgXcQ"
+        return runCatching {
+            val html = downloadText(
+                urlStr = "https://www.youtube.com/embed/$vid?hl=en",
                 userAgent = DESKTOP_CHROME_UA
             )
             extractInnertubeConfig(html)
@@ -364,7 +512,7 @@ object YouTubePlaylistFetcher {
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", userAgent)
             setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-            setRequestProperty("Cookie", "CONSENT=YES+cb; SOCS=CAI")
+            setRequestProperty("Cookie", CONSENT_COOKIES)
         }
         return try {
             val code = conn.responseCode
@@ -377,16 +525,18 @@ object YouTubePlaylistFetcher {
         }
     }
 
-    private fun postInnertubeBrowseRequest(
+    private fun postInnertubeRequest(
+        endpoint: String,
         playlistId: String,
         apiKey: String?,
         clientVersion: String,
         browseId: String?,
+        videoId: String?,
         continuationToken: String?,
         useAndroidClient: Boolean
     ): String {
         val keyParam = apiKey?.takeIf { it.isNotBlank() }?.let { "key=$it&" } ?: ""
-        val url = URL("https://www.youtube.com/youtubei/v1/browse?${keyParam}prettyPrint=false")
+        val url = URL("https://www.youtube.com/youtubei/v1/$endpoint?${keyParam}prettyPrint=false")
         val clientObj = JSONObject()
             .put("hl", "en")
             .put("gl", "US")
@@ -406,6 +556,12 @@ object YouTubePlaylistFetcher {
         if (!browseId.isNullOrBlank()) {
             bodyObj.put("browseId", browseId)
         }
+        if (endpoint == "next" && continuationToken.isNullOrBlank()) {
+            bodyObj.put("playlistId", playlistId)
+            if (!videoId.isNullOrBlank()) {
+                bodyObj.put("videoId", videoId)
+            }
+        }
         if (!continuationToken.isNullOrBlank()) {
             bodyObj.put("continuation", continuationToken)
         }
@@ -423,13 +579,13 @@ object YouTubePlaylistFetcher {
             setRequestProperty("X-YouTube-Client-Name", if (useAndroidClient) "3" else "1")
             setRequestProperty("X-YouTube-Client-Version", clientVersion)
             setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-            setRequestProperty("Cookie", "CONSENT=YES+cb; SOCS=CAI")
+            setRequestProperty("Cookie", CONSENT_COOKIES)
         }
         return try {
             conn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             if (code !in 200..299) {
-                throw IllegalStateException("Browse HTTP $code")
+                throw IllegalStateException("$endpoint HTTP $code")
             }
             conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         } finally {
@@ -446,34 +602,38 @@ object YouTubePlaylistFetcher {
     }
 
     internal fun extractJsonFromHtml(html: String): String? {
-        val markers = listOf(
-            "var ytInitialData = ",
-            "var ytInitialData=",
-            "window[\"ytInitialData\"] = ",
-            "window['ytInitialData'] = ",
-            "ytInitialData = ",
-            "ytInitialData="
-        )
-        for (marker in markers) {
-            val idx = html.indexOf(marker)
-            if (idx >= 0) {
-                val after = html.substring(idx + marker.length).trimStart()
-                if (after.startsWith("{")) {
-                    val jsonStart = html.indexOf('{', startIndex = idx + marker.length)
-                    if (jsonStart >= 0) {
-                        val extracted = extractBalancedObject(html, jsonStart)
-                        if (extracted != null) return extracted
-                    }
-                }
+        for (match in YT_INITIAL_DATA_OBJECT_REGEX.findAll(html)) {
+            val braceIdx = match.range.last
+            if (braceIdx in html.indices && html[braceIdx] == '{') {
+                val extracted = extractBalancedObject(html, braceIdx)
+                if (extracted != null) return extracted
             }
         }
-        val parseMatch = JSON_PARSE_YT_INITIAL_DATA_REGEX.find(html)
-        if (parseMatch != null) {
-            val escaped = parseMatch.groupValues.getOrNull(2).orEmpty()
-            val unescaped = unescapeJsStringLiteral(escaped)
+        for (match in YT_INITIAL_DATA_JSON_PARSE_REGEX.findAll(html)) {
+            val quoteChar = match.groupValues.getOrNull(1)?.firstOrNull() ?: continue
+            val contentStart = match.range.last + 1
+            val rawEscaped = extractJsStringLiteralContent(html, contentStart, quoteChar) ?: continue
+            val unescaped = unescapeJsStringLiteral(rawEscaped)
             if (unescaped.trimStart().startsWith("{")) {
                 return unescaped
             }
+        }
+        return null
+    }
+
+    private fun extractJsStringLiteralContent(source: String, contentStart: Int, quoteChar: Char): String? {
+        var i = contentStart
+        var escape = false
+        while (i < source.length) {
+            val c = source[i]
+            if (escape) {
+                escape = false
+            } else if (c == '\\') {
+                escape = true
+            } else if (c == quoteChar) {
+                return source.substring(contentStart, i)
+            }
+            i++
         }
         return null
     }
@@ -648,30 +808,7 @@ object YouTubePlaylistFetcher {
 
                 val contRenderer = node.optJSONObject("continuationItemRenderer")
                 if (contRenderer != null) {
-                    val endpoint = contRenderer.optJSONObject("continuationEndpoint")
-                    val directToken = endpoint
-                        ?.optJSONObject("continuationCommand")
-                        ?.optString("token")
-                        ?.trim()
-                        ?.takeIf { it.isNotEmpty() }
-                    if (directToken != null) {
-                        return directToken
-                    }
-                    val execCommands = endpoint
-                        ?.optJSONObject("commandExecutorCommand")
-                        ?.optJSONArray("commands")
-                    if (execCommands != null) {
-                        for (i in 0 until execCommands.length()) {
-                            val cmdToken = execCommands.optJSONObject(i)
-                                ?.optJSONObject("continuationCommand")
-                                ?.optString("token")
-                                ?.trim()
-                                ?.takeIf { it.isNotEmpty() }
-                            if (cmdToken != null) {
-                                return cmdToken
-                            }
-                        }
-                    }
+                    extractTokenFromContinuationRenderer(contRenderer)?.let { return it }
                 }
 
                 val nextContData = node.optJSONObject("nextContinuationData")
@@ -713,10 +850,39 @@ object YouTubePlaylistFetcher {
         return foundContinuation
     }
 
+    private fun extractTokenFromContinuationRenderer(contRenderer: JSONObject): String? {
+        val endpoint = contRenderer.optJSONObject("continuationEndpoint")
+            ?: contRenderer.optJSONObject("button")
+                ?.optJSONObject("buttonRenderer")
+                ?.optJSONObject("command")
+        endpoint?.optJSONObject("continuationCommand")
+            ?.optString("token")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { return it }
+
+        val execCommands = endpoint
+            ?.optJSONObject("commandExecutorCommand")
+            ?.optJSONArray("commands")
+        if (execCommands != null) {
+            for (i in 0 until execCommands.length()) {
+                execCommands.optJSONObject(i)
+                    ?.optJSONObject("continuationCommand")
+                    ?.optString("token")
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { return it }
+            }
+        }
+        return null
+    }
+
     private fun extractYouTubeText(obj: JSONObject?): String {
         if (obj == null) return ""
         val simple = obj.optString("simpleText").trim()
         if (simple.isNotEmpty()) return simple
+        val content = obj.optString("content").trim()
+        if (content.isNotEmpty()) return content
         val runs = obj.optJSONArray("runs") ?: return ""
         val sb = StringBuilder()
         for (i in 0 until runs.length()) {

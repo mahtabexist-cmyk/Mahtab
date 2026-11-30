@@ -78,7 +78,7 @@ class AnasPirMentorService {
     @Volatile
     private var verifiedKeyHash: Int = 0
 
-    private val primaryModel by lazy {
+    private fun createPrimaryModel(): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = GeminiModelConfig.PRIMARY_TEXT_MODEL,
             generationConfig = generationConfig {
@@ -94,9 +94,8 @@ class AnasPirMentorService {
             },
             requestOptions = RequestOptions(timeoutInMillis = GeminiModelConfig.PRIMARY_TIMEOUT_MS)
         )
-    }
 
-    private val fastFallbackModel by lazy {
+    private fun createFastFallbackModel(): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = GeminiModelConfig.FALLBACK_TEXT_MODEL,
             generationConfig = generationConfig {
@@ -109,7 +108,9 @@ class AnasPirMentorService {
             },
             requestOptions = RequestOptions(timeoutInMillis = GeminiModelConfig.FALLBACK_TIMEOUT_MS)
         )
-    }
+
+    private val primaryModel by lazy { createPrimaryModel() }
+    private val fastFallbackModel by lazy { createFastFallbackModel() }
 
     suspend fun verifyGeminiApiKeyAndModels(rawApiKey: String): GeminiKeyVerificationResult =
         withContext(Dispatchers.IO) {
@@ -238,7 +239,13 @@ class AnasPirMentorService {
         val accumulated = StringBuilder()
         var primaryFailure: Exception? = null
         try {
-            streamWithTimeout(primaryModel, requestContents, GeminiModelConfig.PRIMARY_TIMEOUT_MS, accumulated) { text ->
+            val activePrimary = runCatching { primaryModel }.getOrElse { err ->
+                throw IllegalStateException(
+                    "Firebase AI চালু হয়নি (${err.localizedMessage ?: "config error"}). 'Set API Key' চেপে Google AI Studio Key বসাও।",
+                    err
+                )
+            }
+            streamWithTimeout(activePrimary, requestContents, GeminiModelConfig.PRIMARY_TIMEOUT_MS, accumulated) { text ->
                 emit(text)
             }
         } catch (e: CancellationException) {
@@ -254,9 +261,15 @@ class AnasPirMentorService {
             if (isNonRetryableFirebaseError(primaryFailure)) {
                 throw IllegalStateException(formatFirebaseFailureMessage(primaryFailure), primaryFailure)
             }
+            val activeFallback = runCatching { fastFallbackModel }.getOrElse { err ->
+                throw IllegalStateException(
+                    "Firebase AI চালু হয়নি (${err.localizedMessage ?: "config error"}). 'Set API Key' চেপে Google AI Studio Key বসাও।",
+                    err
+                )
+            }
             var fallbackFailure: Exception? = null
             try {
-                streamWithTimeout(fastFallbackModel, requestContents, GeminiModelConfig.FALLBACK_TIMEOUT_MS, accumulated) { text ->
+                streamWithTimeout(activeFallback, requestContents, GeminiModelConfig.FALLBACK_TIMEOUT_MS, accumulated) { text ->
                     emit(text)
                 }
             } catch (e: CancellationException) {
@@ -271,7 +284,7 @@ class AnasPirMentorService {
             if (accumulated.isBlank() && (fallbackFailure == null || !isNonRetryableFirebaseError(fallbackFailure))) {
                 try {
                     val unaryResponse = withTimeout(GeminiModelConfig.FALLBACK_TIMEOUT_MS) {
-                        fastFallbackModel.generateContent(requestContents)
+                        activeFallback.generateContent(requestContents)
                     }
                     val unaryText = unaryResponse.text.orEmpty().trim()
                     if (unaryText.isNotEmpty()) {
@@ -526,12 +539,31 @@ class AnasPirMentorService {
     }
 
     private fun encodeBitmapAsJpegBase64(bitmap: Bitmap): String? {
+        var scaled: Bitmap? = null
         return try {
+            val maxDim = 1280
+            val largest = maxOf(bitmap.width, bitmap.height)
+            val target = if (largest > maxDim && largest > 0) {
+                val ratio = maxDim.toFloat() / largest.toFloat()
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                    (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                ).also { scaled = it }
+            } else {
+                bitmap
+            }
             val out = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            target.compress(Bitmap.CompressFormat.JPEG, 82, out)
             Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
+        } finally {
+            val s = scaled
+            if (s != null && s !== bitmap && !s.isRecycled) {
+                s.recycle()
+            }
         }
     }
 
@@ -640,14 +672,16 @@ You are "WAIFU AI", a super kawaii, realistic, anime-inspired Tsundere study com
         private fun filterAlternatingHistory(messages: List<MentorMessageEntity>): List<MentorMessageEntity> {
             val valid = messages
                 .filter { it.text.isNotBlank() && !it.isError }
-                .takeLast(12)
+                .takeLast(16)
             val result = mutableListOf<MentorMessageEntity>()
-            var lastIsUser: Boolean? = null
             for (msg in valid) {
                 if (result.isEmpty() && !msg.isFromUser) continue
-                if (lastIsUser == msg.isFromUser) continue
-                result.add(msg)
-                lastIsUser = msg.isFromUser
+                val prev = result.lastOrNull()
+                if (prev != null && prev.isFromUser == msg.isFromUser) {
+                    result[result.lastIndex] = prev.copy(text = "${prev.text}\n\n${msg.text}")
+                } else {
+                    result.add(msg)
+                }
             }
             if (result.lastOrNull()?.isFromUser == true) {
                 result.removeAt(result.lastIndex)

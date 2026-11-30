@@ -78,6 +78,7 @@ import com.example.domain.StudyLabSummary
 import com.example.domain.StudyReportSummary
 import com.example.ui.state.FocusTimerState
 import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.tabularMono
 import java.util.Locale
 
@@ -190,17 +191,21 @@ fun FocusTimerCard(
         animationSpec = tween(durationMillis = 260),
         label = "timer_ring_progress"
     )
+    val isDark = LocalIsDarkTheme.current
     val ringTrackColor = MaterialTheme.colorScheme.surfaceVariant
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
+    val ringGradientBrush = remember(primaryColor, secondaryColor) {
+        Brush.linearGradient(colors = listOf(primaryColor, secondaryColor))
+    }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("focus_timer_card"),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
+        shape = RoundedCornerShape(22.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -269,9 +274,9 @@ fun FocusTimerCard(
             }
 
             Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
-                border = BorderStroke(1.dp, AcademyColors.glassBorderColor()),
+                shape = RoundedCornerShape(16.dp),
+                color = AcademyColors.glassElevatedSurface(isDark),
+                border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -299,9 +304,7 @@ fun FocusTimerCard(
                                 )
                             }
                             drawArc(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(primaryColor, secondaryColor)
-                                ),
+                                brush = ringGradientBrush,
                                 startAngle = -90f,
                                 sweepAngle = 360f * animatedRingProgress,
                                 useCenter = false,
@@ -383,13 +386,15 @@ fun WeeklyGoalAndStreakCard(
     var manualMinutesText by remember { mutableStateOf("") }
     var manualError by remember { mutableStateOf<String?>(null) }
 
-            Surface(
+    val isDark = LocalIsDarkTheme.current
+
+    Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("weekly_goal_streak_card"),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -583,13 +588,15 @@ fun SpacedRevisionCard(
     val pending = studyLab.dueRevisions + studyLab.upcomingRevisions
     val isWeeklyAuto = revisionScheduleMode == RevisionScheduleMode.AUTO_WEEKLY_7D
 
+    val isDark = LocalIsDarkTheme.current
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("spaced_revision_card"),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -820,10 +827,11 @@ private fun RevisionTaskRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+    val isDark = LocalIsDarkTheme.current
     Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(14.dp),
+        color = AcademyColors.glassElevatedSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("revision_task_row_${task.id}")
@@ -906,13 +914,14 @@ fun RoutineAnalyticsCard(
     routine: RoutineSummary,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsDarkTheme.current
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("routine_analytics_card"),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

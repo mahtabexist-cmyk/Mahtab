@@ -43,6 +43,7 @@ import com.example.data.local.ExtraMissionEntity
 import com.example.domain.DateUtils
 import com.example.domain.RoutineSummary
 import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.tabularMono
 
 private val EXTRA_MISSION_PRESETS = listOf(
@@ -67,13 +68,15 @@ fun ExtraDailyMissionsCard(
     val list = routine.activeDayExtraMissions
     val doneCount = list.count { it.isDone }
 
+    val isDark = LocalIsDarkTheme.current
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("extra_daily_missions_card"),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

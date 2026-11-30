@@ -390,10 +390,11 @@ private fun SubjectDetailView(
 
         // Paper Progress Overview Card
         item {
+            val isDark = LocalIsDarkTheme.current
             Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
+                shape = RoundedCornerShape(20.dp),
+                color = AcademyColors.glassCardSurface(isDark),
+                border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),

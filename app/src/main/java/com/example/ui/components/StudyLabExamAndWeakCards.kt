@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.DateUtils
 import com.example.domain.StudyLabSummary
 import com.example.ui.theme.AcademyColors
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.tabularMono
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -145,13 +146,15 @@ fun ExamMarksTrackerCard(
         )
     }
 
+    val isDark = LocalIsDarkTheme.current
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("exam_marks_tracker_card"),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -471,13 +474,15 @@ fun WeakTopicNotebookCard(
     var problemNote by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
+    val isDark = LocalIsDarkTheme.current
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("weak_topic_notebook_card"),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, AcademyColors.glassBorderColor())
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

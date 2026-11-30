@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AddTask
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Edit
@@ -63,12 +64,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,6 +97,7 @@ import com.example.domain.MissionProgressSummary
 import com.example.domain.RoutineSummary
 import com.example.domain.StudyReportSummary
 import com.example.ui.components.ChapterItemRow
+import com.example.ui.components.CircularGlassIconButton
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.HeroBannerScrimCard
@@ -133,6 +139,7 @@ fun DashboardScreen(
     dueRevisions: List<RevisionTaskEntity> = emptyList(),
     onOpenStudyLab: () -> Unit = {},
     onCompleteDueRevision: (Long) -> Unit = {},
+    onOpenIntroTour: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedSubTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Today, 1 = 154-Day Routine
@@ -223,14 +230,63 @@ fun DashboardScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 720.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                .widthIn(max = 720.dp)
+                .testTag("dashboard_list"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            item { switcherHeader() }
+            item(key = "dash_brand_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_hsc_logo_art),
+                            contentDescription = "HSC Mission Logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), CircleShape)
+                        )
+                        Column {
+                            Text(
+                                text = "HSC MISSION",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Dream Big · Study Hard",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    CircularGlassIconButton(
+                        icon = Icons.Outlined.AutoAwesome,
+                        contentDescription = "Open App Intro Tour",
+                        onClick = onOpenIntroTour,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("dashboard_intro_tour_button")
+                    )
+                }
+            }
+
+            item(key = "dash_mode_switcher") { switcherHeader() }
 
             // Command Header Strip (Target Date, Completed Routine Days, Total Focus Time, Today Study Mix)
-            item {
+            item(key = "dash_command_strip") {
                 CommandStatusStrip(
                     routine = routine,
                     studyReport = studyReport,
@@ -239,7 +295,7 @@ fun DashboardScreen(
             }
 
             // Quick Action Hub: Anas Pir AI Mentor & Distraction-Free Focus Watch
-            item {
+            item(key = "dash_quick_hub") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -260,7 +316,7 @@ fun DashboardScreen(
             }
 
             // Active Study Day Hero Card (from HTML Command Center)
-            item {
+            item(key = "dash_active_routine_day") {
                 ActiveRoutineDayCard(
                     routine = routine,
                     onNavigateDay = onNavigateRoutineDay,
@@ -276,16 +332,18 @@ fun DashboardScreen(
             }
 
             // Extra Daily Missions Quick Bridge
-            item {
+            item(key = "dash_extra_missions_bridge") {
+                val isDark = LocalIsDarkTheme.current
+                val bridgeShape = RoundedCornerShape(20.dp)
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
+                        .clip(bridgeShape)
                         .clickable(onClick = onOpenMissions)
                         .testTag("today_extra_missions_bridge"),
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    shape = bridgeShape,
+                    color = AcademyColors.glassCardSurface(isDark),
+                    border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
@@ -322,7 +380,7 @@ fun DashboardScreen(
             }
 
             if (dueRevisions.isNotEmpty()) {
-                item {
+                item(key = "dash_due_revisions") {
                     DashboardDueRevisionsCard(
                         dueRevisions = dueRevisions,
                         onCompleteRevision = onCompleteDueRevision,
@@ -332,12 +390,12 @@ fun DashboardScreen(
             }
 
             // Overall Preparation Hero Card
-            item {
+            item(key = "dash_overall_prep") {
                 OverallPrepCard(dashboard = dashboard)
             }
 
             // Total Completed & Remaining Chapters
-            item {
+            item(key = "dash_stat_tiles") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -366,7 +424,7 @@ fun DashboardScreen(
             }
 
             // Exam Countdown Card
-            item {
+            item(key = "dash_exam_countdown") {
                 ExamCountdownCard(
                     dashboard = dashboard,
                     onEditDeadline = { showExamDatePicker = true }
@@ -374,12 +432,12 @@ fun DashboardScreen(
             }
 
             // Today's Target & Daily Progress
-            item {
+            item(key = "dash_daily_progress") {
                 DailyProgressCard(dashboard = dashboard)
             }
 
             // Today's Custom Missions
-            item {
+            item(key = "dash_active_missions_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -397,7 +455,7 @@ fun DashboardScreen(
             }
 
             if (dashboard.activeMissions.isEmpty()) {
-                item {
+                item(key = "dash_empty_missions") {
                     EmptyStateCard(
                         icon = Icons.Outlined.Flag,
                         title = "No Active Target Mission",
@@ -420,7 +478,7 @@ fun DashboardScreen(
             }
 
             // Overall Subject Progress
-            item {
+            item(key = "dash_subjects_header") {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Overall Subject Progress",
@@ -452,21 +510,26 @@ private fun AnasPirBannerCard(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
-    val gradient = Brush.linearGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.72f),
-            MaterialTheme.colorScheme.surface
+    val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer
+    val cardBg = AcademyColors.glassCardSurface(isDark)
+    val gradient = remember(isDark, secondaryContainer, cardBg) {
+        Brush.linearGradient(
+            colors = listOf(
+                secondaryContainer.copy(alpha = if (isDark) 0.55f else 0.72f),
+                cardBg
+            )
         )
-    )
+    }
+    val cardShape = RoundedCornerShape(20.dp)
     Box(modifier = modifier.testTag("open_anas_pir_card")) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(MaterialTheme.shapes.medium)
+                .clip(cardShape)
                 .clickable(onClick = onOpenMentor)
                 .testTag("open_anas_pir_button"),
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surface,
+            shape = cardShape,
+            color = cardBg,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f))
         ) {
             Row(
@@ -510,21 +573,26 @@ private fun FocusWatchBannerCard(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
-    val gradient = Brush.linearGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.55f else 0.72f),
-            MaterialTheme.colorScheme.surface
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val cardBg = AcademyColors.glassCardSurface(isDark)
+    val gradient = remember(isDark, primaryContainer, cardBg) {
+        Brush.linearGradient(
+            colors = listOf(
+                primaryContainer.copy(alpha = if (isDark) 0.55f else 0.72f),
+                cardBg
+            )
         )
-    )
+    }
+    val cardShape = RoundedCornerShape(20.dp)
     Box(modifier = modifier.testTag("open_focus_watch_card")) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(MaterialTheme.shapes.medium)
+                .clip(cardShape)
                 .clickable(onClick = onOpenWatch)
                 .testTag("open_focus_watch_button"),
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surface,
+            shape = cardShape,
+            color = cardBg,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
         ) {
             Row(
@@ -596,14 +664,14 @@ private fun CommandStatusStrip(
 ) {
     HeroBannerScrimCard(
         imageRes = R.drawable.img_academy_hero_banner,
-        contentDescription = "Neo-Tokyo Academy Skyline",
-        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+        contentDescription = "HSC Mission Academy Skyline",
+        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -615,47 +683,47 @@ private fun CommandStatusStrip(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
-                        color = AcademyColors.cyanElectric,
-                        shape = RoundedCornerShape(6.dp)
+                        color = AcademyColors.electricLime,
+                        shape = CircleShape
                     ) {
                         Text(
                             text = "HSC 2027",
                             style = MaterialTheme.typography.labelSmall.tabularMono(),
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF031926),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            color = AcademyColors.limeInk,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                     if (routine.shiftDays > 0) {
                         Surface(
                             color = AcademyColors.lanternWarm.copy(alpha = 0.22f),
                             border = BorderStroke(1.dp, AcademyColors.lanternWarm.copy(alpha = 0.6f)),
-                            shape = RoundedCornerShape(6.dp)
+                            shape = CircleShape
                         ) {
                             Text(
                                 text = "+${DateUtils.toBnNum(routine.shiftDays)} দিন শিফট",
                                 style = MaterialTheme.typography.labelSmall.tabularMono(),
                                 color = AcademyColors.lanternWarm,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }
                 }
                 Surface(
                     onClick = onOpenTimerTab,
-                    color = Color.White.copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0x30FFFFFF),
+                    shape = CircleShape,
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
                             Icons.Outlined.Timer,
                             contentDescription = null,
-                            tint = AcademyColors.cyanElectric,
+                            tint = AcademyColors.electricLime,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
@@ -668,78 +736,86 @@ private fun CommandStatusStrip(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text(
-                        text = "টার্গেট",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.72f)
-                    )
-                    Text(
-                        text = DateUtils.formatBnDate(routine.finalTargetDateEpoch, includeYear = true),
-                        style = MaterialTheme.typography.labelLarge.tabularMono(),
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    )
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "সম্পন্ন",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.72f)
-                    )
-                    Text(
-                        text = "${DateUtils.toBnNum(routine.completedRoutineDays)} / ${DateUtils.toBnNum(routine.totalRoutineDays)} দিন",
-                        style = MaterialTheme.typography.labelLarge.tabularMono(),
-                        fontWeight = FontWeight.Bold,
-                        color = AcademyColors.cyanElectric
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "ফোকাস টাইম",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.72f)
-                    )
-                    Text(
-                        text = DateUtils.formatHoursMinutes(routine.totalStudySeconds),
-                        style = MaterialTheme.typography.labelLarge.tabularMono(),
-                        fontWeight = FontWeight.Bold,
-                        color = AcademyColors.sakuraGlow
-                    )
-                }
-            }
-
+            // Frosted Glass Overlay Card (matching Reference Image 1 hero bottom glass sheet)
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = Color(0x99080B14),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xB80E1B13),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onOpenTimerTab)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "Today: Pomodoro ${DateUtils.toBnNum((studyReport.todayPomodoroSeconds / 60L).toInt())}m · Video Class ${DateUtils.toBnNum((studyReport.todayOnlineSeconds / 60L).toInt())}m",
-                        style = MaterialTheme.typography.labelSmall.tabularMono(),
-                        color = Color.White.copy(alpha = 0.9f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = "Report →",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AcademyColors.cyanElectric,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = "টার্গেট",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.72f)
+                            )
+                            Text(
+                                text = DateUtils.formatBnDate(routine.finalTargetDateEpoch, includeYear = true),
+                                style = MaterialTheme.typography.labelLarge.tabularMono(),
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "সম্পন্ন",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.72f)
+                            )
+                            Text(
+                                text = "${DateUtils.toBnNum(routine.completedRoutineDays)} / ${DateUtils.toBnNum(routine.totalRoutineDays)} দিন",
+                                style = MaterialTheme.typography.labelLarge.tabularMono(),
+                                fontWeight = FontWeight.Bold,
+                                color = AcademyColors.electricLime
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "ফোকাস টাইম",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.72f)
+                            )
+                            Text(
+                                text = DateUtils.formatHoursMinutes(routine.totalStudySeconds),
+                                style = MaterialTheme.typography.labelLarge.tabularMono(),
+                                fontWeight = FontWeight.Bold,
+                                color = AcademyColors.sakuraGlow
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Today: Pomodoro ${DateUtils.toBnNum((studyReport.todayPomodoroSeconds / 60L).toInt())}m · Video ${DateUtils.toBnNum((studyReport.todayOnlineSeconds / 60L).toInt())}m",
+                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                            color = Color.White.copy(alpha = 0.92f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Report →",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AcademyColors.electricLime,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }
@@ -852,17 +928,38 @@ private fun ActiveRoutineDayCard(
     val dayState = routine.activeDayState
     val checks = dayState.checklist()
     val checkedCount = checks.count { it }
-    var noteDraft by remember(daySpec.dayIndex, dayState.dailyNote) {
-        mutableStateOf(dayState.dailyNote)
+    var noteDraft by remember(daySpec.dayIndex) { mutableStateOf(dayState.dailyNote) }
+    var isNoteEditing by remember(daySpec.dayIndex) { mutableStateOf(false) }
+    val latestOnSaveNote by rememberUpdatedState(onSaveNote)
+    LaunchedEffect(daySpec.dayIndex, dayState.dailyNote) {
+        if (!isNoteEditing && noteDraft != dayState.dailyNote) {
+            noteDraft = dayState.dailyNote
+        }
+    }
+    LaunchedEffect(daySpec.dayIndex, noteDraft) {
+        if (isNoteEditing) {
+            delay(350L)
+            if (noteDraft != dayState.dailyNote) {
+                latestOnSaveNote(noteDraft)
+            }
+            isNoteEditing = false
+        }
+    }
+    DisposableEffect(daySpec.dayIndex) {
+        onDispose {
+            if (isNoteEditing && noteDraft != dayState.dailyNote) {
+                latestOnSaveNote(noteDraft)
+            }
+        }
     }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("active_routine_day_card"),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(22.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Row(
             modifier = Modifier
@@ -1166,12 +1263,12 @@ private fun ActiveRoutineDayCard(
 
                     HorizontalDivider()
 
-                    // Auto-saved Daily Note
+                    // Auto-saved Daily Note (debounced for buttery-smooth typing)
                     OutlinedTextField(
                         value = noteDraft,
                         onValueChange = {
+                            isNoteEditing = true
                             noteDraft = it
-                            onSaveNote(it)
                         },
                         label = { Text("আজকের নোট / বাকি থাকা টপিক (অটো সেভ)") },
                         placeholder = { Text("যেমন: আজকের কোন সূত্র বা অঙ্কটা কালকে রিভিশন দিতে হবে...") },
@@ -1189,19 +1286,25 @@ private fun ActiveRoutineDayCard(
 
 @Composable
 private fun OverallPrepCard(dashboard: DashboardSummary) {
-    val gradient = Brush.linearGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-            MaterialTheme.colorScheme.surface
+    val isDark = LocalIsDarkTheme.current
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val cardBg = AcademyColors.glassCardSurface(isDark)
+    val gradient = remember(isDark, primaryContainer, cardBg) {
+        Brush.linearGradient(
+            colors = listOf(
+                primaryContainer.copy(alpha = if (isDark) 0.55f else 0.72f),
+                cardBg
+            )
         )
-    )
+    }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("dashboard_overall_prep_card"),
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(22.dp),
+        color = cardBg,
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier
@@ -1256,14 +1359,15 @@ private fun ExamCountdownCard(
     dashboard: DashboardSummary,
     onEditDeadline: () -> Unit
 ) {
+    val isDark = LocalIsDarkTheme.current
     val countdown = dashboard.examCountdown
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("dashboard_exam_countdown_card"),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -1383,13 +1487,14 @@ private fun ExamCountdownCard(
 
 @Composable
 private fun DailyProgressCard(dashboard: DashboardSummary) {
+    val isDark = LocalIsDarkTheme.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("dashboard_daily_progress_card"),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -1459,13 +1564,14 @@ private fun DashboardMissionCard(
         summary.chapters.filter { !it.isCompleted }.take(3)
     }
 
+    val isDark = LocalIsDarkTheme.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("dashboard_mission_card_${summary.mission.id}"),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(20.dp),
+        color = AcademyColors.glassCardSurface(isDark),
+        border = BorderStroke(1.dp, AcademyColors.glassBorderColor(isDark))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

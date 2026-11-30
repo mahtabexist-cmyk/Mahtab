@@ -203,8 +203,7 @@ private data class WatchAndPrefBundle(
     val revisionReminderTime: Pair<Int, Int>,
     val userGeminiApiKey: String,
     val preferredGeminiModel: String,
-    val lastWatchCourseId: Long?,
-    val watchPlaybackPositions: Map<String, Int>
+    val lastWatchCourseId: Long?
 )
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -228,6 +227,13 @@ class StudyViewModel(
 
     private val _refreshingCourseId = MutableStateFlow<Long?>(null)
     val refreshingCourseId: StateFlow<Long?> = _refreshingCourseId.asStateFlow()
+
+    val watchPlaybackPositions: StateFlow<Map<String, Int>> =
+        preferences.watchPlaybackPositions.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyMap()
+        )
 
     private val mentorService by lazy { AnasPirMentorService() }
     private val authManager by lazy { AuthManager() }
@@ -350,12 +356,11 @@ class StudyViewModel(
         },
         combine(
             preferences.preferredGeminiModel,
-            preferences.lastWatchCourseId,
-            preferences.watchPlaybackPositions
-        ) { prefModel, lastCourseId, playbackPositions ->
-            Triple(prefModel, lastCourseId, playbackPositions)
+            preferences.lastWatchCourseId
+        ) { prefModel, lastCourseId ->
+            prefModel to lastCourseId
         }
-    ) { wTriple, rQuad, extraTriple ->
+    ) { wTriple, rQuad, extraPair ->
         WatchAndPrefBundle(
             studyVideos = wTriple.first,
             playlistEpisodes = wTriple.second,
@@ -364,9 +369,8 @@ class StudyViewModel(
             revisionReminderEnabled = rQuad.second,
             revisionReminderTime = rQuad.third,
             userGeminiApiKey = rQuad.fourth,
-            preferredGeminiModel = extraTriple.first,
-            lastWatchCourseId = extraTriple.second,
-            watchPlaybackPositions = extraTriple.third
+            preferredGeminiModel = extraPair.first,
+            lastWatchCourseId = extraPair.second
         )
     }
 
@@ -422,8 +426,7 @@ class StudyViewModel(
             revisionReminderTime = wp.revisionReminderTime,
             userGeminiApiKey = wp.userGeminiApiKey,
             preferredGeminiModel = wp.preferredGeminiModel,
-            lastWatchCourseId = wp.lastWatchCourseId,
-            watchPlaybackPositions = wp.watchPlaybackPositions
+            lastWatchCourseId = wp.lastWatchCourseId
         )
     }
         .distinctUntilChanged()
@@ -1293,6 +1296,8 @@ class StudyViewModel(
         viewModelScope.launch {
             when (val res = repository.restoreFromBackup(payload)) {
                 is OperationResult.Success -> {
+                    val restoredConvId = repository.getFirstMentorConversationId() ?: 0L
+                    preferences.setActiveMentorConversationId(restoredConvId)
                     val msg = "Restored ${payload.subjects.size} subjects, ${payload.totalChaptersCount} chapters, ${payload.missions.size} missions."
                     onDone(true, msg)
                     _events.emit(UiEvent.ShowMessage(msg))
